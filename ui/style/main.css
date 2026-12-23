@@ -199,13 +199,12 @@ body.card-preview-open #hud, body.card-preview-open #turn-panel { display: none;
   #hud { top: .3rem; gap: .3rem; padding: 0 .4rem; font-size: .78rem; }
   #hud div { max-width: 48%; padding: .2rem .35rem; background: rgba(20,17,15,.5); }
   #hud small { font-size: .68rem; }
-  #turn-panel { top: 3.1rem; right: .35rem; left: .35rem; width: auto; max-width: none; flex-wrap: nowrap; justify-content: flex-start; gap: .3rem; overflow-x: auto; padding: .15rem; background: rgba(20,17,15,.55); font-size: .78rem; pointer-events: auto; touch-action: pan-x; scrollbar-width: none; }
-  #turn-panel::-webkit-scrollbar { display: none; }
-  #turn-status { flex: 0 0 auto; max-width: 30vw; }
-  #action-points, #resource-count, #combat-status { font-size: .76rem; }
-  #combat-status { max-width: 25vw; }
-  #toggle-go-again, #pass-priority, #close-chain, #open-phase-guide, #activate-weapon, #end-turn, #confirm-defense, #quit { min-height: 32px; padding: .2rem .4rem; font-size: .76rem; }
-  #weapon-choice { min-height: 32px; padding: .2rem .35rem; font-size: .76rem; max-width: 7rem; }
+  #turn-panel { top: 4.1rem; right: .35rem; left: .35rem; width: auto; max-width: none; max-height: calc(100svh - 4.5rem); flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; gap: .25rem; overflow-x: hidden; overflow-y: auto; padding: .1rem; background: rgba(20,17,15,.88); font-size: .7rem; pointer-events: auto; touch-action: pan-y; overscroll-behavior: contain; }
+  #turn-status { order: -1; flex: 1 0 100%; min-width: 0; max-width: none; overflow: visible; text-overflow: clip; white-space: normal; font-size: .72rem; line-height: 1.2; }
+  #action-points, #resource-count, #combat-status { font-size: .68rem; }
+  #combat-status { flex: 1 0 100%; max-width: none; overflow: visible; text-overflow: clip; white-space: normal; }
+  #toggle-go-again, #pass-priority, #close-chain, #open-phase-guide, #activate-weapon, #end-turn, #confirm-defense, #quit { min-height: 30px; padding: .12rem .25rem; font-size: .68rem; }
+  #weapon-choice { min-height: 30px; padding: .12rem .25rem; font-size: .68rem; max-width: 6.25rem; }
 }
 @media (max-height: 520px) and (min-width: 521px) {
   #stage { top: 112px; height: calc(100% - 112px); }
