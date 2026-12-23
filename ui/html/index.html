@@ -45,6 +45,7 @@
       <h2>Player Against NPC</h2>
       <div class="menu-actions">
         <button id="mode-silver-age" class="menu-action primary" type="button" disabled>Silver Age</button>
+        <button id="mode-silver-age-tutorial" class="menu-action" type="button" disabled>Silver Age (tutorial)</button>
         <button class="menu-action" type="button" disabled>Coming Soon</button>
       </div>
     </section>
@@ -155,6 +156,7 @@
   <div id="hud" hidden></div>
   <section id="turn-panel" aria-label="Turn and resources" hidden>
     <button id="quit" type="button" hidden>Back to menu</button>
+    <button id="open-phase-guide" type="button" hidden>Tutorial tips</button>
     <strong id="turn-status" aria-live="polite"></strong>
     <span id="action-points">Action Points: 0</span>
     <span id="resource-count">Resources: 0</span>
@@ -167,6 +169,34 @@
     <button id="activate-weapon" type="button" hidden>Attack with weapon</button>
     <button id="end-turn" type="button" disabled>End turn</button>
   </section>
+  <dialog id="phase-guide" aria-labelledby="phase-guide-title" aria-describedby="phase-guide-copy">
+    <h2 id="phase-guide-title" tabindex="-1"></h2>
+    <p id="phase-guide-copy"></p>
+    <p id="phase-guide-hint"></p>
+    <section id="card-value-zoom" aria-label="Where to find pitch, cost, attack, and defense values" hidden>
+      <h3>Find these values in the card corners</h3>
+      <div class="resource-value-examples">
+        <figure>
+          <div class="resource-value-crop pitch"><img id="pitch-value-card-image" alt=""><span id="pitch-value-number"></span></div>
+          <figcaption><strong>Top left · Pitch value</strong><small>Resources gained when you pitch this card.</small></figcaption>
+        </figure>
+        <figure>
+          <div class="resource-value-crop cost"><img id="cost-value-card-image" alt=""><span id="cost-value-number"></span></div>
+          <figcaption><strong>Top right · Resource cost</strong><small>Resources needed to play the card.</small></figcaption>
+        </figure>
+        <figure>
+          <div class="resource-value-crop block"><img id="block-value-card-image" alt=""><span id="block-value-number"></span></div>
+          <figcaption><strong>Bottom left · Block (defense)</strong><small>Defense this card adds when blocking.</small></figcaption>
+        </figure>
+        <figure>
+          <div class="resource-value-crop attack"><img id="attack-value-card-image" alt=""><span id="attack-value-number"></span></div>
+          <figcaption><strong>Bottom right · Attack (power)</strong><small>Power this card adds to an attack.</small></figcaption>
+        </figure>
+      </div>
+    </section>
+    <button id="phase-guide-continue" type="button">Show me the board</button>
+  </dialog>
+  <aside id="tutorial-note" aria-live="polite" hidden></aside>
   <div id="stage" hidden></div>
   <div id="initiative-status" hidden aria-live="polite"></div>
 

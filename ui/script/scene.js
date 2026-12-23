@@ -8,6 +8,8 @@ const PREVIEW_SCALE = new THREE.Vector3(4, 4, 4);
 const PREVIEW_ROTATION = new THREE.Euler(0.95, 0, 0);
 const D20_RADIUS = 0.68;
 const D20_REST_Y = D20_RADIUS * 0.85;
+const PITCH_ZONE_WIDTH = 1.32;
+const PITCH_ZONE_HEIGHT = 1.5;
 const D20_TEXTURE_FACES = [
   [0.08, 1, 0.81, 0.10], [0.28, 1, 0.81, 0.10], [0.48, 1, 0.81, 0.10], [0.68, 1, 0.81, 0.10], [0.88, 1, 0.81, 0.10],
   [0.10, 0.81, 0.625, 0.105], [0.34, 0.81, 0.625, 0.105], [0.56, 0.81, 0.625, 0.105], [0.80, 0.81, 0.625, 0.105],
@@ -260,6 +262,8 @@ export function createStage(host, cardBackUrl) {
   scene.add(group);
   const layout = new THREE.Group();
   scene.add(layout);
+  const tutorialGroup = new THREE.Group();
+  scene.add(tutorialGroup);
   const matSurfaceTexture = defaultPlaymatTexture();
   const matSurfaceMaterial = new THREE.MeshStandardMaterial({ map: matSurfaceTexture, roughness: 0.88, metalness: 0.08 });
   const matEdgeMaterial = new THREE.MeshStandardMaterial({ color: '#090a09', roughness: 0.55, metalness: 0.12 });
@@ -273,6 +277,13 @@ export function createStage(host, cardBackUrl) {
   const reflowOpponentHands = [];
   const pitchedCards = [];
   const combatCards = [];
+  const addClickableCard = (mesh) => {
+    if (!clickableCards.includes(mesh)) clickableCards.push(mesh);
+  };
+  const removeClickableCard = (mesh) => {
+    const index = clickableCards.indexOf(mesh);
+    if (index >= 0) clickableCards.splice(index, 1);
+  };
   let hovered = null;
   let preview = null;
   let initiativeActive = false;
@@ -281,6 +292,12 @@ export function createStage(host, cardBackUrl) {
   let humanReactionActive = false;
   let cardDrag = null;
   let suppressCardClick = false;
+  let suppressCardClickTimer = null;
+  const suppressNextCardClick = () => {
+    suppressCardClick = true;
+    clearTimeout(suppressCardClickTimer);
+    suppressCardClickTimer = setTimeout(() => { suppressCardClick = false; }, 500);
+  };
   let onCardAction = () => {};
   let reflowHumanHand = () => {};
   let pitchCount = 0;
@@ -288,6 +305,7 @@ export function createStage(host, cardBackUrl) {
   let combatCount = 0;
   let pendingPlayMesh = null;
   let boardScaleX = 1;
+  let tutorialHintState = { cardIds: [], zone: null, arrowCardId: null };
 
   const boardCardScale = () => Math.min(1, boardScaleX * 1.28);
   const cameraFactorFor = (aspect) => aspect < 0.68 ? 1.22 : aspect < 1 ? 1.3 : aspect > 2.3 ? 1.5 : 1.2;
@@ -340,6 +358,7 @@ export function createStage(host, cardBackUrl) {
       }
       reflowHumanHand();
       reflowOpponentHands.forEach((reflow) => reflow());
+      setTutorialHints(tutorialHintState);
     }
     renderer.setSize(w, h);
     camera.aspect = aspect;
@@ -423,11 +442,86 @@ export function createStage(host, cardBackUrl) {
     for (const sideSign of [-1, 1]) {
       for (const [key, [x, z]] of Object.entries(zones)) {
         const label = key.startsWith('weapon') ? 'Weapon' : key;
-        makeZone(label, x, z, sideSign);
+        makeZone(
+          label,
+          x,
+          z,
+          sideSign,
+          key === 'pitch' ? PITCH_ZONE_WIDTH : 0.94,
+          key === 'pitch' ? PITCH_ZONE_HEIGHT : 1.18,
+        );
       }
     }
   }
   createBoardLayout();
+
+  function clearTutorialHints() {
+    for (const object of tutorialGroup.children) {
+      object.traverse((child) => {
+        child.geometry?.dispose();
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.filter(Boolean).forEach((material) => material.dispose());
+      });
+    }
+    tutorialGroup.clear();
+  }
+
+  function setTutorialHints({ cardIds = [], zone = null, arrowCardId = null } = {}) {
+    tutorialHintState = { cardIds, zone, arrowCardId };
+    clearTutorialHints();
+    if (!cardIds.length && !zone) return;
+
+    const cards = [...yourHand, ...yourEquipmentMeshes];
+    for (const mesh of cards) {
+      if (!cardIds.some((cardId) => String(cardId) === String(mesh.userData.card?.cardId))) continue;
+      const outline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(
+          W * mesh.scale.x + 0.1,
+          0.025,
+          H * mesh.scale.z + 0.1,
+        )),
+        new THREE.LineBasicMaterial({ color: '#46f0d4' }),
+      );
+      outline.position.set(mesh.position.x, mesh.position.y + 0.045, mesh.position.z);
+      outline.rotation.y = mesh.rotation.y;
+      outline.userData.tutorialCard = mesh;
+      tutorialGroup.add(outline);
+    }
+
+    if (zone) {
+      const bounds = zone === 'pitch'
+        ? { x: zones.pitch[0] * boardScaleX, z: zones.pitch[1], width: PITCH_ZONE_WIDTH * boardScaleX, height: PITCH_ZONE_HEIGHT }
+        : { x: 0, z: 0, width: 10.5 * boardScaleX, height: 1.3 };
+      const halfWidth = bounds.width / 2;
+      const halfHeight = bounds.height / 2;
+      const outline = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(bounds.x - halfWidth, MAT_TOP + 0.04, bounds.z - halfHeight),
+          new THREE.Vector3(bounds.x + halfWidth, MAT_TOP + 0.04, bounds.z - halfHeight),
+          new THREE.Vector3(bounds.x + halfWidth, MAT_TOP + 0.04, bounds.z + halfHeight),
+          new THREE.Vector3(bounds.x - halfWidth, MAT_TOP + 0.04, bounds.z + halfHeight),
+        ]),
+        new THREE.LineBasicMaterial({ color: '#46f0d4' }),
+      );
+      tutorialGroup.add(outline);
+
+      const source = cards.find((mesh) =>
+        String(mesh.userData.card?.cardId) === String(arrowCardId));
+      if (source) {
+        const origin = new THREE.Vector3(source.position.x, MAT_TOP + 0.18, source.position.z);
+        const target = new THREE.Vector3(bounds.x, MAT_TOP + 0.18, bounds.z);
+        const direction = target.clone().sub(origin);
+        const length = direction.length();
+        if (length > 0.3) {
+          direction.normalize();
+          const arrow = new THREE.ArrowHelper(direction, origin, length, '#46f0d4', 0.28, 0.18);
+          arrow.userData.tutorialCard = source;
+          arrow.userData.tutorialTarget = target;
+          tutorialGroup.add(arrow);
+        }
+      }
+    }
+  }
 
   function setPlaymatOptions({ showZones = true, imageUrl = '' } = {}) {
     const imageRequest = ++playmatImageRequest;
@@ -625,7 +719,7 @@ export function createStage(host, cardBackUrl) {
       mesh.rotation.y = rotation;
       mesh.userData.restPosition = mesh.position.clone();
       mesh.userData.restRotation = mesh.rotation.clone();
-      clickableCards.push(mesh);
+      addClickableCard(mesh);
       if (showHand && card.isEquipment && card.defense > 0) yourEquipmentMeshes.push(mesh);
       if (!showHand && card.isEquipment && card.defense > 0) equipmentMeshes.push(mesh);
       return mesh;
@@ -636,7 +730,7 @@ export function createStage(host, cardBackUrl) {
     h.position.copy(positionFor('hero'));
     h.rotation.y = rotation;
     h.userData.restPosition = h.position.clone();
-    clickableCards.push(h);
+    addClickableCard(h);
 
     const weaponPositions = [positionFor('weaponLeft'), positionFor('weaponRight')];
     let weaponIndex = 0;
@@ -665,7 +759,7 @@ export function createStage(host, cardBackUrl) {
       mesh.userData.restPosition = target.clone();
       moveTo(mesh, target, 650, delay);
       setTimeout(() => stack.set(--remaining), delay);
-      clickableCards.push(mesh);
+      if (showHand) addClickableCard(mesh);
       if (showHand) {
         yourHand.push(mesh);
       } else handMeshes.push(mesh);
@@ -675,8 +769,7 @@ export function createStage(host, cardBackUrl) {
     const removeHandMesh = (mesh) => {
       if (!mesh) return;
       group.remove(mesh);
-      const clickableIndex = clickableCards.indexOf(mesh);
-      if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+      removeClickableCard(mesh);
     };
 
     const reflowOpponentHand = () => {
@@ -727,7 +820,10 @@ export function createStage(host, cardBackUrl) {
       },
       cyclePitch() {
         const sidePitch = pitchedCards.filter((mesh) => mesh.userData.sideSign === sideSign);
-        sidePitch.forEach((mesh) => group.remove(mesh));
+        sidePitch.forEach((mesh) => {
+          group.remove(mesh);
+          removeClickableCard(mesh);
+        });
         for (const mesh of sidePitch) pitchedCards.splice(pitchedCards.indexOf(mesh), 1);
         remaining += sidePitch.length;
         stack.set(remaining);
@@ -741,6 +837,7 @@ export function createStage(host, cardBackUrl) {
             moveTo(mesh, mesh.userData.restPosition, 350);
           } else {
             group.remove(mesh);
+            removeClickableCard(mesh);
           }
         });
         combatCards.length = 0;
@@ -756,14 +853,16 @@ export function createStage(host, cardBackUrl) {
         const [pitchX, pitchZ] = zones.pitch;
         const column = count % 3;
         const row = Math.floor(count / 3);
+        const columnOffset = column === 1 ? -0.2 : column === 2 ? 0.2 : 0;
         mesh.position.set(
-          (pitchX + (column - 1) * 0.2) * sideSign * boardScaleX,
+          (pitchX + columnOffset) * sideSign * boardScaleX,
           MAT_TOP + T / 2 + count * 0.003,
-          (pitchZ + row * 0.34) * sideSign,
+          (pitchZ + row * 0.12) * sideSign,
         );
         mesh.userData.sideSign = sideSign;
         group.add(mesh);
         pitchedCards.push(mesh);
+        addClickableCard(mesh);
         return mesh;
       },
       playAttack(card) {
@@ -829,6 +928,10 @@ export function createStage(host, cardBackUrl) {
 
   function reset() {
     group.clear();
+    clearTutorialHints();
+    tutorialHintState = { cardIds: [], zone: null, arrowCardId: null };
+    clearTimeout(suppressCardClickTimer);
+    suppressCardClick = false;
     clearInitiativeDice();
     tweens.length = 0;
     clickableCards.length = 0;
@@ -919,12 +1022,11 @@ export function createStage(host, cardBackUrl) {
       lastX: event.clientX,
       lastY: event.clientY,
     };
-    renderer.domElement.setPointerCapture(event.pointerId);
     renderer.domElement.style.cursor = 'grabbing';
     event.preventDefault();
   });
 
-  renderer.domElement.addEventListener('pointermove', (e) => {
+  addEventListener('pointermove', (e) => {
     if (initiativeActive) return;
     if (cardDrag && e.pointerId === cardDrag.pointerId) {
       const point = pointOnHandPlane(e);
@@ -951,13 +1053,15 @@ export function createStage(host, cardBackUrl) {
   const zoneForDrop = (point) => {
     const [pitchX, pitchZ] = zones.pitch;
     const scaledPitchX = pitchX * boardScaleX;
-    if (Math.abs(point.x - scaledPitchX) <= 0.85 && Math.abs(point.z - pitchZ) <= 0.95) return 'pitch';
+    if (Math.abs(point.x - scaledPitchX) <= PITCH_ZONE_WIDTH * boardScaleX / 2 &&
+      Math.abs(point.z - pitchZ) <= PITCH_ZONE_HEIGHT / 2) return 'pitch';
     if (point.x >= -5.25 * boardScaleX && point.x <= 5.25 * boardScaleX &&
       point.z >= -0.5 && point.z <= 0.5) return 'combat';
     return null;
   };
 
   const placeCombatCard = (mesh, role = 'attack', sideSign = 1) => {
+    addClickableCard(mesh);
     scaleBoardCard(mesh);
     const column = combatCount % 10;
     const row = Math.floor(combatCount / 10);
@@ -978,11 +1082,14 @@ export function createStage(host, cardBackUrl) {
     pendingPlayMesh = null;
   };
 
-  renderer.domElement.addEventListener('pointerup', (event) => {
+  addEventListener('pointerup', (event) => {
     if (!cardDrag || event.pointerId !== cardDrag.pointerId) return;
     const { mesh, screenDistance, pointerType } = cardDrag;
     const point = pointOnHandPlane(event);
     const movementThreshold = pointerType === 'touch' ? 6 : 12;
+    if (screenDistance >= movementThreshold) {
+      suppressNextCardClick();
+    }
     const zone = screenDistance < movementThreshold || !point
       ? null
       : humanDefenseActive
@@ -1004,33 +1111,32 @@ export function createStage(host, cardBackUrl) {
       return;
     }
 
-    suppressCardClick = true;
-    setTimeout(() => { suppressCardClick = false; }, 0);
+    suppressNextCardClick();
     if (zone === 'defend') {
       if (!mesh.userData.card.isEquipment) {
         yourHand.splice(yourHand.indexOf(mesh), 1);
-        const clickableIndex = clickableCards.indexOf(mesh);
-        if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+        removeClickableCard(mesh);
       }
       placeCombatCard(mesh, 'defender', 1);
     } else {
       yourHand.splice(yourHand.indexOf(mesh), 1);
-      const clickableIndex = clickableCards.indexOf(mesh);
-      if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+      removeClickableCard(mesh);
     }
     if (zone === 'pitch') {
       const [x, z] = zones.pitch;
       const column = pitchCount % 3;
       const row = Math.floor(pitchCount / 3);
+      const columnOffset = column === 1 ? -0.2 : column === 2 ? 0.2 : 0;
       mesh.rotation.set(0, 0, 0);
       moveTo(mesh, new THREE.Vector3(
-        (x + (column - 1) * 0.2) * boardScaleX,
+        (x + columnOffset) * boardScaleX,
         MAT_TOP + T / 2 + pitchCount * 0.003,
-        z + row * 0.34,
+        z + row * 0.12,
       ), 300);
       mesh.userData.sideSign = 1;
       scaleBoardCard(mesh);
       pitchedCards.push(mesh);
+      addClickableCard(mesh);
       pitchCount++;
       if (outcome.completePendingPlay) {
         resolvePendingPlay();
@@ -1043,6 +1149,7 @@ export function createStage(host, cardBackUrl) {
       }
     } else if (outcome.pendingPlay || outcome.pendingReaction) {
       pendingPlayMesh = mesh;
+      addClickableCard(mesh);
       mesh.rotation.set(0, 0, 0);
       moveTo(mesh, new THREE.Vector3(-0.55 * boardScaleX, MAT_TOP + T / 2, 0.18), 300);
     } else if (zone === 'reaction') {
@@ -1056,7 +1163,7 @@ export function createStage(host, cardBackUrl) {
     hovered = null;
     renderer.domElement.style.cursor = 'default';
   });
-  renderer.domElement.addEventListener('pointercancel', (event) => {
+  addEventListener('pointercancel', (event) => {
     if (!cardDrag || event.pointerId !== cardDrag.pointerId) return;
     moveTo(cardDrag.mesh, cardDrag.mesh.userData.restPosition, 260);
     cardDrag = null;
@@ -1064,7 +1171,12 @@ export function createStage(host, cardBackUrl) {
   });
 
   renderer.domElement.addEventListener('click', (e) => {
-    if (suppressCardClick || cardDrag) return;
+    if (suppressCardClick) {
+      suppressCardClick = false;
+      clearTimeout(suppressCardClickTimer);
+      return;
+    }
+    if (cardDrag) return;
     if (initiativeActive) return;
     updatePointer(e);
     if (preview) {
@@ -1076,7 +1188,7 @@ export function createStage(host, cardBackUrl) {
     if (!cardMesh?.userData.card) return;
     preview = {
       mesh: makeCard(cardMesh.userData.card, true),
-      sourcePosition: cardMesh.userData.restPosition.clone(),
+      sourcePosition: cardMesh.position.clone(),
       sourceRotation: cardMesh.rotation.clone(),
       sourceScale: cardMesh.scale.clone(),
       closing: false,
@@ -1119,6 +1231,24 @@ export function createStage(host, cardBackUrl) {
       m.position.y += (target - m.position.y) * 0.2;
       m.rotation.x += ((m === hovered ? 0.05 : 0) - m.rotation.x) * 0.2;
     }
+    for (const hint of tutorialGroup.children) {
+      const card = hint.userData.tutorialCard;
+      if (!card) continue;
+      if (hint.userData.tutorialTarget) {
+        const origin = new THREE.Vector3(card.position.x, MAT_TOP + 0.18, card.position.z);
+        const direction = hint.userData.tutorialTarget.clone().sub(origin);
+        const length = direction.length();
+        if (length > 0.3) {
+          hint.position.copy(origin);
+          hint.setDirection(direction.normalize());
+          hint.setLength(length, 0.28, 0.18);
+          hint.visible = true;
+        } else hint.visible = false;
+      } else {
+        hint.position.set(card.position.x, card.position.y + 0.045, card.position.z);
+        hint.rotation.y = card.rotation.y;
+      }
+    }
     if (preview) {
       const targetPosition = preview.closing ? preview.sourcePosition : PREVIEW_POSITION;
       const targetScale = preview.closing ? preview.sourceScale : PREVIEW_SCALE;
@@ -1144,6 +1274,6 @@ export function createStage(host, cardBackUrl) {
 
   return {
     deal, reset, resize, rollInitiative, clearInitiativeDice, setPlaymatOptions,
-    setTurnActive, setDefenseActive, setReactionActive,
+    setTurnActive, setDefenseActive, setReactionActive, setTutorialHints,
   };
 }
