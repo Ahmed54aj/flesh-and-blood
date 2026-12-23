@@ -167,10 +167,11 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .group label { display: block; padding: .15rem 0; cursor: pointer; }
 .group input { accent-color: var(--blood); margin-right: .5rem; }
 
-#stage { position: fixed; inset: 0; }
+#stage { position: fixed; inset: 0; touch-action: none; overscroll-behavior: contain; }
 #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #initiative-status { position: fixed; top: 1.25rem; left: 50%; z-index: 3; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); padding: .65rem 1rem; border: 1px solid var(--brass); background: rgba(20,17,15,.92); color: var(--bone); font: 600 1.15rem/1.4 Spectral, Georgia, serif; text-align: center; pointer-events: none; }
 #hud { position: fixed; top: .75rem; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 1rem; pointer-events: none; z-index: 2; }
+#hud[hidden] { display: none; }
 #hud div { background: rgba(20,17,15,.8); padding: .4rem .8rem; border-left: 4px solid var(--blood); }
 #hud div:first-child { border-left-color: var(--brass); }
 #hud small { color: var(--dim); display: block; }
@@ -190,12 +191,17 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 #confirm-defense { min-height: 36px; padding: .25rem .55rem; background: var(--brass); color: var(--ink); border: 1px solid var(--brass); border-radius: 2px; font: inherit; cursor: pointer; pointer-events: auto; white-space: nowrap; }
 #confirm-defense[hidden] { display: none; }
 #turn-panel button { pointer-events: auto; }
-#quit { position: fixed; bottom: 6rem; left: .75rem; z-index: 2; min-height: 44px; background: var(--panel); color: var(--bone); border: 1px solid #3a3027; padding: .4rem .8rem; font: inherit; cursor: pointer; }
+#quit { min-height: 36px; background: var(--panel); color: var(--bone); border: 1px solid #3a3027; padding: .25rem .55rem; font: inherit; cursor: pointer; white-space: nowrap; }
 @media (max-width: 520px) {
-  #turn-panel { top: 5.25rem; right: .5rem; left: .5rem; width: auto; max-width: none; flex-wrap: wrap; justify-content: flex-start; gap: .3rem; font-size: .78rem; }
-  #turn-status { flex: 1 0 100%; max-width: 100%; }
+  #hud { top: .3rem; gap: .3rem; padding: 0 .4rem; font-size: .78rem; }
+  #hud div { max-width: 48%; padding: .2rem .35rem; background: rgba(20,17,15,.5); }
+  #hud small { font-size: .68rem; }
+  #turn-panel { top: 3.1rem; right: .35rem; left: .35rem; width: auto; max-width: none; flex-wrap: nowrap; justify-content: flex-start; gap: .3rem; overflow-x: auto; padding: .15rem; background: rgba(20,17,15,.55); font-size: .78rem; pointer-events: auto; touch-action: pan-x; scrollbar-width: none; }
+  #turn-panel::-webkit-scrollbar { display: none; }
+  #turn-status { flex: 0 0 auto; max-width: 30vw; }
   #action-points, #resource-count, #combat-status { font-size: .76rem; }
-  #toggle-go-again, #pass-priority, #close-chain, #activate-weapon, #end-turn, #confirm-defense { min-height: 32px; padding: .2rem .4rem; font-size: .76rem; }
+  #combat-status { max-width: 25vw; }
+  #toggle-go-again, #pass-priority, #close-chain, #activate-weapon, #end-turn, #confirm-defense, #quit { min-height: 32px; padding: .2rem .4rem; font-size: .76rem; }
   #weapon-choice { min-height: 32px; padding: .2rem .35rem; font-size: .76rem; max-width: 7rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto; transition-duration: .01ms !important; animation-duration: .01ms !important; } }

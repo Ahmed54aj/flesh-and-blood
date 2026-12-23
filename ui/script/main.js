@@ -187,6 +187,9 @@ function showMenuScreen(screenId) {
   for (const id of ['game-selection', 'magic-coming-soon', 'main-menu', 'mode-menu', 'tutorial-screen', 'decklist-screen', 'hero-selection']) {
     $(`#${id}`).hidden = id !== screenId;
   }
+  for (const id of ['#hud', '#turn-panel', '#quit', '#stage', '#initiative-status']) {
+    $(id).hidden = true;
+  }
 }
 
 function renderDeckCatalog() {
@@ -661,6 +664,7 @@ function updateCombatHud() {
   const chain = state.combatChain;
   const phase = state.phase;
   const link = chain?.currentLink || (phase === 'resolution' ? chain?.resolvedLink : null);
+  $('#turn-panel').hidden = phase === 'menu';
   const actionPointPhases = ['action', 'payment', 'resolution'];
   const resourcePhases = ['action', 'payment', 'reaction', 'reaction-payment'];
   $('#action-points').hidden = !actionPointPhases.includes(phase);
@@ -1386,6 +1390,7 @@ $('#quit').onclick = () => {
   state.pendingReaction = null;
   state.combatChain = null;
   state.firstGameTurn = true;
+  state.phase = 'menu';
   for (const id of ['#stage', '#hud', '#quit']) $(id).hidden = true;
   $('#turn-panel').hidden = true;
   $('#menu').hidden = false;

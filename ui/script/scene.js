@@ -624,11 +624,18 @@ export function createStage(host, cardBackUrl) {
       mesh.userData.restPosition = target.clone();
       moveTo(mesh, target, 650, delay);
       setTimeout(() => stack.set(--remaining), delay);
+      clickableCards.push(mesh);
       if (showHand) {
         yourHand.push(mesh);
-        clickableCards.push(mesh);
       } else handMeshes.push(mesh);
       return mesh;
+    };
+
+    const removeHandMesh = (mesh) => {
+      if (!mesh) return;
+      group.remove(mesh);
+      const clickableIndex = clickableCards.indexOf(mesh);
+      if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
     };
 
     const reflowOpponentHand = () => {
@@ -668,9 +675,7 @@ export function createStage(host, cardBackUrl) {
         const index = hand.findIndex((mesh) => mesh.userData.card === card);
         if (index < 0) return;
         const [mesh] = hand.splice(index, 1);
-        const clickableIndex = clickableCards.indexOf(mesh);
-        if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
-        group.remove(mesh);
+        removeHandMesh(mesh);
         if (showHand) layoutHand();
         else reflowOpponentHand();
       },
@@ -697,7 +702,7 @@ export function createStage(host, cardBackUrl) {
       },
       pitchCard(card) {
         const handMesh = handMeshes.shift();
-        if (handMesh) group.remove(handMesh);
+        removeHandMesh(handMesh);
         reflowOpponentHand();
         const mesh = makeCard(card, true);
         mesh.rotation.y = rotation;
@@ -717,7 +722,7 @@ export function createStage(host, cardBackUrl) {
       },
       playAttack(card) {
         const handMesh = handMeshes.shift();
-        if (handMesh) group.remove(handMesh);
+        removeHandMesh(handMesh);
         reflowOpponentHand();
         const mesh = makeCard(card, true);
         mesh.rotation.y = rotation;
@@ -739,7 +744,7 @@ export function createStage(host, cardBackUrl) {
           if (!mesh) return null;
         } else {
           const handMesh = handMeshes.shift();
-          if (handMesh) group.remove(handMesh);
+          removeHandMesh(handMesh);
           reflowOpponentHand();
           mesh = makeCard(card, true);
           mesh.rotation.y = rotation;
@@ -750,7 +755,7 @@ export function createStage(host, cardBackUrl) {
       },
       playReaction(card, isDefender = false) {
         const handMesh = handMeshes.shift();
-        if (handMesh) group.remove(handMesh);
+        removeHandMesh(handMesh);
         reflowOpponentHand();
         const mesh = makeCard(card, true);
         mesh.rotation.y = rotation;
@@ -860,12 +865,14 @@ export function createStage(host, cardBackUrl) {
     cardDrag = {
       mesh: cardMesh,
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       screenDistance: 0,
       lastX: event.clientX,
       lastY: event.clientY,
     };
     renderer.domElement.setPointerCapture(event.pointerId);
     renderer.domElement.style.cursor = 'grabbing';
+    event.preventDefault();
     event.preventDefault();
   });
 
@@ -924,9 +931,10 @@ export function createStage(host, cardBackUrl) {
 
   renderer.domElement.addEventListener('pointerup', (event) => {
     if (!cardDrag || event.pointerId !== cardDrag.pointerId) return;
-    const { mesh, screenDistance } = cardDrag;
+    const { mesh, screenDistance, pointerType } = cardDrag;
     const point = pointOnHandPlane(event);
-    const zone = screenDistance < 12 || !point
+    const movementThreshold = pointerType === 'touch' ? 6 : 12;
+    const zone = screenDistance < movementThreshold || !point
       ? null
       : humanDefenseActive
         ? zoneForDrop(point) === 'combat' ? 'defend' : null
@@ -1010,7 +1018,7 @@ export function createStage(host, cardBackUrl) {
     if (initiativeActive) return;
     updatePointer(e);
     if (preview) {
-      if (ray.intersectObject(preview.mesh, false).length) preview.closing = true;
+      preview.closing = true;
       return;
     }
 
