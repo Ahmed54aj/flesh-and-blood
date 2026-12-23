@@ -676,26 +676,36 @@ function updateCombatHud() {
   $('#resource-count').hidden = !resourcePhases.includes(phase);
 
   const combatPhases = ['attack', 'defend', 'reaction', 'reaction-payment', 'damage', 'resolution'];
-  const defense = link?.defenders.reduce((sum, entry) => sum + (entry.card.defense || 0), 0) || 0;
+  const { attackPower = 0, defense = 0, damage = 0 } = link
+    ? calculateCombatDamage(link)
+    : {};
   let summary = '';
+  let showDefenseTally = false;
   if (chain && phase === 'action' && !link) {
     summary = `Open chain: ${chain.links.length} link${chain.links.length === 1 ? '' : 's'}`;
   } else if (chain && link && combatPhases.includes(phase)) {
     const number = chain.links.length;
     if (phase === 'damage') {
-      summary = `Damage: ${link.attackPower} - ${defense} = ${Math.max(0, link.attackPower - defense)}`;
+      summary = `Damage: ${attackPower} - ${defense} = ${damage}`;
     } else if (phase === 'resolution') {
       summary = `Link ${number} resolved${link.goAgain ? ' · Go Again' : ''}`;
-    } else if (phase === 'reaction' || phase === 'reaction-payment') {
-      summary = `Reaction · Link ${number} · ${link.attackPower} power / ${defense} defense · ${chain.priority === 'you' ? 'Your' : "NPC's"} priority`;
-    } else if (phase === 'defend') {
-      summary = `Defend · Link ${number} · ${link.attackPower} power / ${defense} defense`;
+    } else if (phase === 'defend' || phase === 'reaction' || phase === 'reaction-payment') {
+      showDefenseTally = phase === 'defend' || phase === 'reaction' || phase === 'reaction-payment';
+      const needsDefense = Math.max(0, attackPower - defense);
+      const defenseSummary = needsDefense
+        ? `Defending ${defense} / ${attackPower} · ${needsDefense} more to block · ${damage} damage`
+        : `Defending ${defense} / ${attackPower} · Fully blocked · 0 damage`;
+      summary = phase === 'defend'
+        ? defenseSummary
+        : `${defenseSummary} · ${phase === 'reaction-payment' ? 'Paying for reaction' : `${chain.priority === 'you' ? 'Your' : "NPC's"} priority`}`;
     } else {
-      summary = `Attack · Link ${number} · ${link.attackPower} power`;
+      summary = `Attack · Link ${number} · ${attackPower} power`;
     }
   }
-  $('#combat-status').hidden = !summary;
-  $('#combat-status').textContent = summary;
+  const combatStatus = $('#combat-status');
+  combatStatus.hidden = !summary;
+  combatStatus.classList.toggle('defense-tally', showDefenseTally);
+  combatStatus.textContent = summary;
   $('#toggle-go-again').hidden = !link || chain.attacker !== 'you' ||
     !['attack', 'defend', 'reaction', 'reaction-payment'].includes(state.phase);
   $('#toggle-go-again').textContent = link?.goAgain ? 'Remove Go Again' : 'Grant Go Again';
@@ -728,6 +738,20 @@ function getReactionRule(card) {
   return null;
 }
 
+function getLegalHumanReactions(chain = state.combatChain) {
+  if (!chain?.currentLink || !state.you) return [];
+  return state.you.hand.filter((card) => {
+    const rule = getReactionRule(card);
+    if (!rule ||
+      (card.attackReaction && chain.attacker !== 'you') ||
+      (card.defenseReaction && chain.attacker !== 'npc')) return false;
+    if (rule.requiresAttackCost && (chain.currentLink.attack.cost || 0) < rule.requiresAttackCost) return false;
+    const cost = Number.isInteger(card.cost) ? card.cost : 0;
+    const missing = Math.max(0, cost - state.resources);
+    return missing === 0 || Boolean(choosePitchCards(state.you.hand.filter((candidate) => candidate !== card), missing));
+  });
+}
+
 function setNpcTutorialNote(message) {
   state.tutorialNpcNote = message;
 }
@@ -749,12 +773,21 @@ function tutorialPhaseCopy() {
       hint: 'Use a card’s pitch value to pay a cost: first play the card, then drag the chosen pitch card from your hand into the highlighted Pitch zone.',
     };
   }
-  if (state.phase === 'payment' || state.phase === 'reaction-payment') {
-    const pending = state.pendingPlay || state.pendingReaction;
+  if (state.phase === 'reaction-payment') {
+    const pending = state.pendingReaction;
+    const missing = Math.max(0, (pending?.cost || 0) - state.resources);
+    return {
+      title: 'Paying for a Reaction',
+      copy: `${pending?.card?.name || pending?.name || 'The selected card'} needs ${missing} more resource. Drag one or more highlighted cards from your hand into the Pitch zone; their pitch values are added to your resources.`,
+      hint: 'You may pitch more than one card. Once its cost is paid, the reaction is added to the stack and priority passes to the NPC.',
+    };
+  }
+  if (state.phase === 'payment') {
+    const pending = state.pendingPlay;
     const missing = Math.max(0, (pending?.cost || 0) - state.resources);
     return {
       title: 'Paying a Cost',
-      copy: `${pending?.card?.name || pending?.name || 'The selected card'} needs ${missing} more resource. Drag one or more highlighted cards from your hand into the Pitch zone; their pitch values are added to your resources.`,
+      copy: `${pending?.name || 'The selected card'} needs ${missing} more resource. Drag one or more highlighted cards from your hand into the Pitch zone; their pitch values are added to your resources.`,
       hint: 'You may pitch more than one card. Once you have enough resources, the pending card is played automatically; any excess resources remain available this turn.',
     };
   }
@@ -780,18 +813,16 @@ function tutorialPhaseCopy() {
     };
   }
   if (state.phase === 'reaction' && chain?.priority === 'you' && link) {
-    const reactions = state.you.hand.filter((card) => {
-      if (!getReactionRule(card)) return false;
-      if (card.attackReaction && chain.attacker !== 'you') return false;
-      if (card.defenseReaction && chain.attacker !== 'npc') return false;
-      return true;
-    });
+    const reactions = getLegalHumanReactions(chain);
+    const stackHint = chain.reactions.length
+      ? 'If both players pass while reactions are waiting, the most recent reaction resolves first and priority returns. Pass with an empty stack to proceed to damage.'
+      : 'After a reaction is played, priority passes to the NPC. Both players must pass with an empty stack before damage is calculated.';
     return {
       title: 'Reaction Step',
-      copy: `You have priority on link ${chain.links.length}. You may drag a supported ${chain.attacker === 'you' ? 'Attack' : 'Defense'} Reaction onto the Combat Chain, or pass priority.`,
+      copy: `You have priority on link ${chain.links.length}. Drag a highlighted legal ${chain.attacker === 'you' ? 'Attack' : 'Defense'} Reaction onto the Combat Chain, or choose Pass priority.`,
       hint: reactions.length
-        ? `Highlighted legal reactions: ${reactions.map((card) => card.name).join(', ')}. After you act, priority passes to the NPC.`
-        : 'No supported reaction in your hand is legal for this link. Choose Pass priority; after both players pass, damage is calculated.',
+        ? `Legal reactions: ${reactions.map((card) => card.name).join(', ')}. Their costs must be payable from your resources and remaining hand. ${stackHint}`
+        : `No supported reaction in your hand is legal and payable for this link. Choose Pass priority. ${stackHint}`,
     };
   }
   if (state.phase === 'damage' && link) {
@@ -821,6 +852,7 @@ function tutorialPhaseCopy() {
 function updateTutorialCoach() {
   const guideButton = $('#open-phase-guide');
   const note = $('#tutorial-note');
+  $('#turn-panel').classList.toggle('tutorial-mode', Boolean(state.tutorialMode && state.stage && state.you));
   if (!state.tutorialMode || !state.stage || !state.you) {
     guideButton.hidden = true;
     note.hidden = true;
@@ -877,17 +909,7 @@ function updateTutorialCoach() {
     }
     zone = highlighted.length ? 'combat' : null;
   } else if (state.phase === 'reaction' && state.combatChain?.priority === 'you') {
-    const chain = state.combatChain;
-    highlighted = state.you.hand.filter((card) => {
-      const rule = getReactionRule(card);
-      if (!rule ||
-        (card.attackReaction && chain.attacker !== 'you') ||
-        (card.defenseReaction && chain.attacker !== 'npc')) return false;
-      if (rule.requiresAttackCost && (chain.currentLink?.attack.cost || 0) < rule.requiresAttackCost) return false;
-      const cost = Number.isInteger(card.cost) ? card.cost : 0;
-      const missing = Math.max(0, cost - state.resources);
-      return missing === 0 || Boolean(choosePitchCards(state.you.hand.filter((candidate) => candidate !== card), missing));
-    });
+    highlighted = getLegalHumanReactions();
     zone = highlighted.length ? 'combat' : null;
   } else if (state.phase !== 'action') {
     highlighted = [];

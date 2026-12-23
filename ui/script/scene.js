@@ -157,6 +157,46 @@ function zoneTex(label, width = 256, height = 358) {
   return texture;
 }
 
+function zoneCardTex() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 358;
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'rgba(25, 17, 12, 0.42)';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = '#b8913f';
+  context.lineWidth = 5;
+  context.strokeRect(9, 9, canvas.width - 18, canvas.height - 18);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function zoneLabelTex(label) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 80;
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'rgba(13, 11, 9, 0.9)';
+  context.fillRect(2, 2, canvas.width - 4, canvas.height - 4);
+  context.strokeStyle = '#b8913f';
+  context.lineWidth = 3;
+  context.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
+  context.fillStyle = '#fff0cc';
+  context.font = '600 30px Georgia, serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  let fontSize = 30;
+  while (context.measureText(label.toUpperCase()).width > canvas.width - 24 && fontSize > 18) {
+    fontSize -= 2;
+    context.font = `600 ${fontSize}px Georgia, serif`;
+  }
+  context.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 function defaultPlaymatTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -339,7 +379,9 @@ export function createStage(host, cardBackUrl) {
       }
       for (const mesh of layout.children) mesh.position.x *= ratio;
       for (const mesh of layout.children) {
-        if (mesh.userData.zoneMarker) mesh.scale.x *= ratio;
+        if (mesh.userData.zoneMarker && !mesh.userData.zoneCardMarker && !mesh.userData.zoneLabelMarker) {
+          mesh.scale.x *= ratio;
+        }
       }
       for (const mat of matMeshes) mat.scale.x *= ratio;
       for (const tween of tweens) {
@@ -353,6 +395,16 @@ export function createStage(host, cardBackUrl) {
         animation.targetPosition.x *= ratio;
       }
       boardScaleX = nextScale;
+      const zoneScale = boardCardScale();
+      for (const mesh of layout.children) {
+        if (mesh.userData.zoneCardMarker) {
+          mesh.scale.setScalar(zoneScale);
+        } else if (mesh.userData.zoneLabelMarker) {
+          mesh.scale.setScalar(zoneScale);
+          const labelOffset = H / 2 + mesh.userData.zoneLabelHeight / 2 + mesh.userData.zoneLabelGap;
+          mesh.position.z = (mesh.userData.zoneZ + labelOffset * zoneScale) * mesh.userData.zoneSide;
+        }
+      }
       for (const mesh of group.children) {
         if (mesh.userData.boardCard) mesh.scale.setScalar(boardCardScale());
       }
@@ -417,16 +469,38 @@ export function createStage(host, cardBackUrl) {
     layout.add(surface);
   }
 
-  function makeZone(label, x, z, sideSign, width = 0.94, height = 1.18) {
+  function makeZone(label, x, z, sideSign) {
     const material = new THREE.MeshBasicMaterial({
-      map: zoneTex(label), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      map: zoneCardTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
-    const marker = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+    const marker = new THREE.Mesh(new THREE.PlaneGeometry(W, H), material);
     marker.position.set(x * sideSign * boardScaleX, MAT_TOP + 0.002, z * sideSign);
-    marker.scale.x = boardScaleX;
+    marker.scale.setScalar(boardCardScale());
     marker.rotation.set(-Math.PI / 2, sideSign < 0 ? Math.PI : 0, 0);
     marker.userData.zoneMarker = true;
+    marker.userData.zoneCardMarker = true;
     layout.add(marker);
+
+    const labelHeight = 0.22;
+    const labelGap = 0.02;
+    const labelMaterial = new THREE.MeshBasicMaterial({
+      map: zoneLabelTex(label), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const zoneLabel = new THREE.Mesh(new THREE.PlaneGeometry(0.94, labelHeight), labelMaterial);
+    zoneLabel.position.set(
+      x * sideSign * boardScaleX,
+      MAT_TOP + 0.003,
+      (z + (H / 2 + labelHeight / 2 + labelGap) * boardCardScale()) * sideSign,
+    );
+    zoneLabel.scale.setScalar(boardCardScale());
+    zoneLabel.rotation.set(-Math.PI / 2, sideSign < 0 ? Math.PI : 0, 0);
+    zoneLabel.userData.zoneMarker = true;
+    zoneLabel.userData.zoneLabelMarker = true;
+    zoneLabel.userData.zoneZ = z;
+    zoneLabel.userData.zoneSide = sideSign;
+    zoneLabel.userData.zoneLabelHeight = labelHeight;
+    zoneLabel.userData.zoneLabelGap = labelGap;
+    layout.add(zoneLabel);
   }
 
   function createBoardLayout() {
@@ -442,14 +516,7 @@ export function createStage(host, cardBackUrl) {
     for (const sideSign of [-1, 1]) {
       for (const [key, [x, z]] of Object.entries(zones)) {
         const label = key.startsWith('weapon') ? 'Weapon' : key;
-        makeZone(
-          label,
-          x,
-          z,
-          sideSign,
-          key === 'pitch' ? PITCH_ZONE_WIDTH : 0.94,
-          key === 'pitch' ? PITCH_ZONE_HEIGHT : 1.18,
-        );
+        makeZone(label, x, z, sideSign);
       }
     }
   }

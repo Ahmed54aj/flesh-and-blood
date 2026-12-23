@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Card Games | Silver Age</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
@@ -160,7 +160,7 @@
     <strong id="turn-status" aria-live="polite"></strong>
     <span id="action-points">Action Points: 0</span>
     <span id="resource-count">Resources: 0</span>
-    <span id="combat-status" hidden></span>
+    <span id="combat-status" aria-live="polite" aria-label="Combat defense and damage" hidden></span>
     <button id="toggle-go-again" type="button" hidden>Grant Go Again</button>
     <button id="pass-priority" type="button" hidden>Pass priority</button>
     <button id="close-chain" type="button" hidden>Close combat chain</button>
@@ -168,6 +168,7 @@
     <select id="weapon-choice" aria-label="Choose a weapon" hidden></select>
     <button id="activate-weapon" type="button" hidden>Attack with weapon</button>
     <button id="end-turn" type="button" disabled>End turn</button>
+    <aside id="tutorial-note" aria-live="polite" hidden></aside>
   </section>
   <dialog id="phase-guide" aria-labelledby="phase-guide-title" aria-describedby="phase-guide-copy">
     <h2 id="phase-guide-title" tabindex="-1"></h2>
@@ -196,7 +197,6 @@
     </section>
     <button id="phase-guide-continue" type="button">Show me the board</button>
   </dialog>
-  <aside id="tutorial-note" aria-live="polite" hidden></aside>
   <div id="stage" hidden></div>
   <div id="initiative-status" hidden aria-live="polite"></div>
 
