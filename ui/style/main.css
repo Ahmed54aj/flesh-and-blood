@@ -10,6 +10,7 @@ button { transition: background-color .16s ease, border-color .16s ease, color .
 body.modal-open { overflow: hidden; }
 
 #menu { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 980px; min-height: 100vh; min-height: 100svh; margin: 0 auto; padding: 2rem 1.25rem; text-align: center; }
+#menu[hidden] { display: none; }
 #menu > h1 { width: 100%; text-align: center; }
 #status { color: var(--dim); margin: .25rem 0 1.5rem; min-height: 1.5em; }
 #status.err { color: #e0707a; }
@@ -168,6 +169,7 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .group input { accent-color: var(--blood); margin-right: .5rem; }
 
 #stage { position: fixed; inset: 0; touch-action: none; overscroll-behavior: contain; }
+body.card-preview-open #hud, body.card-preview-open #turn-panel { display: none; }
 #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #initiative-status { position: fixed; top: 1.25rem; left: 50%; z-index: 3; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); padding: .65rem 1rem; border: 1px solid var(--brass); background: rgba(20,17,15,.92); color: var(--bone); font: 600 1.15rem/1.4 Spectral, Georgia, serif; text-align: center; pointer-events: none; }
 #hud { position: fixed; top: .75rem; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 1rem; pointer-events: none; z-index: 2; }
@@ -203,5 +205,11 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   #combat-status { max-width: 25vw; }
   #toggle-go-again, #pass-priority, #close-chain, #activate-weapon, #end-turn, #confirm-defense, #quit { min-height: 32px; padding: .2rem .4rem; font-size: .76rem; }
   #weapon-choice { min-height: 32px; padding: .2rem .35rem; font-size: .76rem; max-width: 7rem; }
+}
+@media (max-height: 520px) and (min-width: 521px) {
+  #stage { top: 112px; height: calc(100% - 112px); }
+  #hud { top: .25rem; padding: 0 .5rem; font-size: .82rem; }
+  #hud div { padding: .2rem .4rem; }
+  #turn-panel { top: 4.2rem; right: .35rem; left: .35rem; width: auto; max-width: none; justify-content: flex-start; overflow-x: auto; padding: .15rem; background: rgba(20,17,15,.55); pointer-events: auto; touch-action: pan-x; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto; transition-duration: .01ms !important; animation-duration: .01ms !important; } }

@@ -972,9 +972,9 @@ function beginHumanTurn() {
   state.combatChain = null;
   state.usedEquipment.clear();
   $('#end-turn').disabled = false;
-  state.stage.setTurnActive(true);
   state.stage.setDefenseActive(false);
   state.stage.setReactionActive(false);
+  state.stage.setTurnActive(true);
   $('#turn-status').textContent = `Your turn ${state.turnNumber}: 1 Action Point. Play an Attack Action.`;
   updatePlayerHud();
 }

@@ -252,7 +252,7 @@ export function createStage(host, cardBackUrl) {
   key.position.set(3, 8, 4);
   scene.add(key);
 
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), new THREE.MeshStandardMaterial({ color: '#2a2119' }));
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(16, 11.2), new THREE.MeshStandardMaterial({ color: '#2a2119' }));
   table.rotation.x = -Math.PI / 2; table.position.y = -0.01;
   scene.add(table);
 
@@ -270,6 +270,7 @@ export function createStage(host, cardBackUrl) {
   const clickableCards = [];
   const yourHand = [];
   const yourEquipmentMeshes = [];
+  const reflowOpponentHands = [];
   const pitchedCards = [];
   const combatCards = [];
   let hovered = null;
@@ -288,6 +289,25 @@ export function createStage(host, cardBackUrl) {
   let pendingPlayMesh = null;
   let boardScaleX = 1;
 
+  const boardCardScale = () => Math.min(1, boardScaleX * 1.28);
+  const cameraFactorFor = (aspect) => aspect < 0.68 ? 1.22 : aspect < 1 ? 1.3 : aspect > 2.3 ? 1.5 : 1.2;
+  const handLayout = (count) => {
+    const aspect = host.clientWidth / host.clientHeight;
+    const cameraFactor = cameraFactorFor(aspect);
+    const cameraY = 9 * cameraFactor;
+    const cameraZ = 6.5 * cameraFactor - 0.3;
+    const cameraDistance = Math.hypot(cameraY, cameraZ);
+    const handDepth = cameraDistance - (cameraZ / cameraDistance) * (4.9 - 0.3);
+    const availableWidth = Math.max(0.2, 2 * Math.tan(Math.PI / 8) * aspect * handDepth - 0.2);
+    const gap = Math.min(0.25, availableWidth / Math.max(1, count * 4));
+    const cardWidth = Math.min(W, (availableWidth - gap * Math.max(0, count - 1)) / Math.max(1, count));
+    return { spacing: cardWidth + gap, scaleX: cardWidth / W };
+  };
+  const scaleBoardCard = (mesh) => {
+    mesh.userData.boardCard = true;
+    mesh.scale.setScalar(boardCardScale());
+  };
+
   function resize() {
     const { clientWidth: w, clientHeight: h } = host;
     const aspect = w / h;
@@ -297,8 +317,12 @@ export function createStage(host, cardBackUrl) {
       for (const mesh of group.children) {
         mesh.position.x *= ratio;
         if (mesh.userData.restPosition) mesh.userData.restPosition.x *= ratio;
+        if (mesh.userData.boardStack) mesh.scale.x *= ratio;
       }
       for (const mesh of layout.children) mesh.position.x *= ratio;
+      for (const mesh of layout.children) {
+        if (mesh.userData.zoneMarker) mesh.scale.x *= ratio;
+      }
       for (const mat of matMeshes) mat.scale.x *= ratio;
       for (const tween of tweens) {
         tween.from.x *= ratio;
@@ -311,10 +335,15 @@ export function createStage(host, cardBackUrl) {
         animation.targetPosition.x *= ratio;
       }
       boardScaleX = nextScale;
+      for (const mesh of group.children) {
+        if (mesh.userData.boardCard) mesh.scale.setScalar(boardCardScale());
+      }
+      reflowHumanHand();
+      reflowOpponentHands.forEach((reflow) => reflow());
     }
     renderer.setSize(w, h);
     camera.aspect = aspect;
-    const cameraFactor = aspect < 0.68 ? 1.16 : aspect < 1 ? 1.06 : 1;
+    const cameraFactor = cameraFactorFor(aspect);
     camera.position.set(0, 9 * cameraFactor, 6.5 * cameraFactor);
     camera.lookAt(0, 0, 0.3);
     camera.updateProjectionMatrix();
@@ -336,11 +365,16 @@ export function createStage(host, cardBackUrl) {
 
   function makeDeckStack(x, z, count) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(W, 1, H), [side, side, std(cardBack), side, side, side]);
+    mesh.scale.x = boardScaleX;
+    mesh.userData.boardStack = true;
     mesh.position.set(x, 0, z);
     group.add(mesh);
     const set = (n) => { mesh.visible = n > 0; mesh.scale.y = Math.max(n * T, 0.001); mesh.position.y = MAT_TOP + mesh.scale.y / 2; };
     set(count);
-    return { set, top: () => new THREE.Vector3(x, MAT_TOP + mesh.scale.y + T, z) };
+    return {
+      set,
+      top: () => new THREE.Vector3(mesh.position.x, MAT_TOP + mesh.scale.y + T, mesh.position.z),
+    };
   }
 
   const zones = {
@@ -352,14 +386,14 @@ export function createStage(host, cardBackUrl) {
   };
 
   for (const sideSign of [-1, 1]) {
-    const mat = new THREE.Mesh(roundedMatGeometry(8.3, 4.9), matEdgeMaterial);
-    mat.position.set(0, 0, sideSign * 2.55);
+    const mat = new THREE.Mesh(roundedMatGeometry(8.3, 5.5), matEdgeMaterial);
+    mat.position.set(0, 0, sideSign * 2.8);
     mat.rotation.x = -Math.PI / 2;
     layout.add(mat);
     matMeshes.push(mat);
 
-    const surface = new THREE.Mesh(roundedMatSurfaceGeometry(8.3, 4.9), matSurfaceMaterial);
-    surface.position.set(0, MAT_TOP + 0.001, sideSign * 2.55);
+    const surface = new THREE.Mesh(roundedMatSurfaceGeometry(8.3, 5.5), matSurfaceMaterial);
+    surface.position.set(0, MAT_TOP + 0.001, sideSign * 2.8);
     surface.rotation.set(-Math.PI / 2, sideSign < 0 ? Math.PI : 0, 0);
     layout.add(surface);
   }
@@ -370,6 +404,7 @@ export function createStage(host, cardBackUrl) {
     });
     const marker = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
     marker.position.set(x * sideSign * boardScaleX, MAT_TOP + 0.002, z * sideSign);
+    marker.scale.x = boardScaleX;
     marker.rotation.set(-Math.PI / 2, sideSign < 0 ? Math.PI : 0, 0);
     marker.userData.zoneMarker = true;
     layout.add(marker);
@@ -382,6 +417,7 @@ export function createStage(host, cardBackUrl) {
     );
     chain.position.y = MAT_TOP + 0.002;
     chain.rotation.x = -Math.PI / 2;
+    chain.scale.x = boardScaleX;
     chain.userData.zoneMarker = true;
     layout.add(chain);
     for (const sideSign of [-1, 1]) {
@@ -584,6 +620,7 @@ export function createStage(host, cardBackUrl) {
     };
     const addCard = (card, position) => {
       const mesh = makeCard(card, true);
+      scaleBoardCard(mesh);
       mesh.position.copy(position);
       mesh.rotation.y = rotation;
       mesh.userData.restPosition = mesh.position.clone();
@@ -595,6 +632,7 @@ export function createStage(host, cardBackUrl) {
     };
 
     const h = makeCard({ name: player.hero.name, image: player.hero.image, label: 'Hero' }, true);
+    scaleBoardCard(h);
     h.position.copy(positionFor('hero'));
     h.rotation.y = rotation;
     h.userData.restPosition = h.position.clone();
@@ -616,11 +654,14 @@ export function createStage(host, cardBackUrl) {
 
     const addHandCard = (card, i, delay = 0) => {
       const mesh = makeCard(card, showHand);
+      const { spacing, scaleX } = handLayout(player.hand.length);
+      mesh.scale.x = scaleX;
+      mesh.userData.handCard = true;
       mesh.rotation.y = rotation;
       mesh.position.copy(stack.top());
       mesh.userData.base = MAT_TOP + T / 2 + i * 0.002;
-      const x = (i - (player.hand.length - 1) / 2) * 0.95 * sideSign * boardScaleX;
-      const target = new THREE.Vector3(x, mesh.userData.base, 4.55 * sideSign);
+      const x = (i - (player.hand.length - 1) / 2) * spacing * sideSign;
+      const target = new THREE.Vector3(x, mesh.userData.base, 4.9 * sideSign);
       mesh.userData.restPosition = target.clone();
       moveTo(mesh, target, 650, delay);
       setTimeout(() => stack.set(--remaining), delay);
@@ -639,18 +680,23 @@ export function createStage(host, cardBackUrl) {
     };
 
     const reflowOpponentHand = () => {
+      const { spacing, scaleX } = handLayout(handMeshes.length);
       handMeshes.forEach((mesh, index) => {
-        const x = (index - (handMeshes.length - 1) / 2) * 0.95 * sideSign * boardScaleX;
-        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.55 * sideSign);
+        const x = (index - (handMeshes.length - 1) / 2) * spacing * sideSign;
+        mesh.scale.x = scaleX;
+        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.9 * sideSign);
         mesh.userData.restPosition = target.clone();
         if (mesh.userData.settled) moveTo(mesh, target, 260);
       });
     };
+    if (!showHand) reflowOpponentHands.push(reflowOpponentHand);
 
     const layoutHand = () => {
+      const { spacing, scaleX } = handLayout(yourHand.length);
       yourHand.forEach((mesh, index) => {
-        const x = (index - (yourHand.length - 1) / 2) * 0.95 * boardScaleX;
-        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.55);
+        const x = (index - (yourHand.length - 1) / 2) * spacing;
+        mesh.scale.x = scaleX;
+        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.9);
         mesh.userData.base = target.y;
         mesh.userData.restPosition = target.clone();
         if (mesh !== cardDrag?.mesh && mesh.userData.settled) moveTo(mesh, target, 260);
@@ -788,6 +834,7 @@ export function createStage(host, cardBackUrl) {
     clickableCards.length = 0;
     yourHand.length = 0;
     yourEquipmentMeshes.length = 0;
+    reflowOpponentHands.length = 0;
     pitchedCards.length = 0;
     combatCards.length = 0;
     humanTurnActive = false;
@@ -799,6 +846,8 @@ export function createStage(host, cardBackUrl) {
     combatCount = 0;
     hovered = null;
     preview = null;
+    host.classList.remove('card-preview-open');
+    document.body.classList.remove('card-preview-open');
     renderer.domElement.style.cursor = 'default';
   }
 
@@ -873,7 +922,6 @@ export function createStage(host, cardBackUrl) {
     renderer.domElement.setPointerCapture(event.pointerId);
     renderer.domElement.style.cursor = 'grabbing';
     event.preventDefault();
-    event.preventDefault();
   });
 
   renderer.domElement.addEventListener('pointermove', (e) => {
@@ -910,6 +958,7 @@ export function createStage(host, cardBackUrl) {
   };
 
   const placeCombatCard = (mesh, role = 'attack', sideSign = 1) => {
+    scaleBoardCard(mesh);
     const column = combatCount % 10;
     const row = Math.floor(combatCount / 10);
     if (!mesh.userData.card?.isEquipment) mesh.rotation.set(0, sideSign < 0 ? Math.PI : 0, 0);
@@ -980,6 +1029,7 @@ export function createStage(host, cardBackUrl) {
         z + row * 0.34,
       ), 300);
       mesh.userData.sideSign = 1;
+      scaleBoardCard(mesh);
       pitchedCards.push(mesh);
       pitchCount++;
       if (outcome.completePendingPlay) {
@@ -1031,6 +1081,8 @@ export function createStage(host, cardBackUrl) {
       sourceScale: cardMesh.scale.clone(),
       closing: false,
     };
+    host.classList.add('card-preview-open');
+    document.body.classList.add('card-preview-open');
     preview.mesh.position.copy(cardMesh.position);
     preview.mesh.rotation.copy(cardMesh.rotation);
     preview.mesh.scale.copy(cardMesh.scale);
@@ -1083,6 +1135,8 @@ export function createStage(host, cardBackUrl) {
           preview.mesh.scale.distanceTo(targetScale) < 0.02) {
         group.remove(preview.mesh);
         preview = null;
+        host.classList.remove('card-preview-open');
+        document.body.classList.remove('card-preview-open');
       }
     }
     renderer.render(scene, camera);
