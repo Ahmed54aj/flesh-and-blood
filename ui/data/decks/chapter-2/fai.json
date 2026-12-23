@@ -25,7 +25,12 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "phoenix-flame-recursion",
+        "activationCost": 3,
+        "summary": "Starts with Phoenix Flame in graveyard; once per turn can return one to hand, discounted by Draconic links."
+      }
     },
     {
       "languages": {
@@ -51,7 +56,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 2,
+        "power": 3,
+        "goAgainCondition": "draconic-links-at-least",
+        "conditionValue": 2,
+        "summary": "Attack for 3; gains Go Again with at least two Draconic chain links."
+      }
     },
     {
       "languages": {

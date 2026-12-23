@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "charge-bonus-and-soul-reaction",
+        "summary": "Charged attacks gain power when defended by attacks; a soul reaction can grant Go Again."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,14 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 0,
+        "power": 0,
+        "chargedBonus": 3,
+        "summary": "Attack for 0; gets +3 if charged this turn."
+      }
     },
     {
       "languages": {

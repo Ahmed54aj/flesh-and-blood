@@ -2,6 +2,6 @@
   "name": "fab-silver-age-game",
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "start": "node scripts/serve-static.js", "dev": "node --watch scripts/serve-static.js", "backup:decks": "node scripts/fetch-deck-backups.js", "build:pages": "node scripts/build-pages.js" },
+  "scripts": { "start": "node scripts/serve-static.js", "dev": "node --watch scripts/serve-static.js", "backup:decks": "node scripts/fetch-deck-backups.js", "enrich:card-abilities": "node scripts/enrich-card-abilities.js", "build:pages": "node scripts/build-pages.js", "test": "node --test" },
   "engines": { "node": ">=18" }
 }

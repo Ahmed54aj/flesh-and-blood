@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "runechant-on-nonattack",
+        "summary": "Playing a Runeblade card after a non-attack action this turn creates a Runechant."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,14 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 3,
+        "preventsLifeGain": true,
+        "summary": "Attack for 3; opponents with more life cannot gain life."
+      }
     },
     {
       "languages": {

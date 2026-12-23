@@ -25,7 +25,12 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "reload-arsenal",
+        "goAgain": true,
+        "summary": "Reload an arsenal card to the deck bottom, reveal a replacement, and grant it Dominate; Go Again."
+      }
     },
     {
       "languages": {
@@ -51,7 +56,13 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "arsenal-draw",
+        "cost": 1,
+        "goAgain": true,
+        "summary": "Put an arrow from hand face-up into an empty arsenal, then draw; Go Again."
+      }
     },
     {
       "languages": {

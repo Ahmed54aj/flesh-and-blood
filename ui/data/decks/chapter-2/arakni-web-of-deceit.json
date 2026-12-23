@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "stealth-mark-and-chaos-agent",
+        "summary": "Stealth attacks against marked heroes gain power and Go Again; end phase may change Chaos Agent."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 2,
+        "power": 1,
+        "goAgain": true,
+        "markOnHit": true,
+        "summary": "Attack for 1 with Go Again; on hit, may destroy this to mark the hero."
+      }
     },
     {
       "languages": {
@@ -857,7 +869,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 1,
+        "goAgainCondition": "attacking-marked-hero",
+        "requiresMarkedHero": true,
+        "summary": "Stealth attack for 1; gains Go Again against a marked hero."
+      }
     },
     {
       "languages": {

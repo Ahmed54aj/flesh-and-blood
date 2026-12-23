@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "elemental-token-triggers",
+        "summary": "First attack-action hit each turn creates Embodiment of Earth; second non-attack creates Lightning."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 1,
+        "requiresLightningAttack": true,
+        "arcaneOnHit": 1,
+        "summary": "Requires a Lightning attack; on hit, deals 1 arcane damage to the hero."
+      }
     },
     {
       "languages": {
@@ -77,7 +89,18 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 1,
+        "bonus": {
+          "condition": "lightning-played",
+          "power": 1
+        },
+        "goAgainCondition": "lightning-played",
+        "summary": "Attack for 1; if a Lightning card was played this turn, gets +1 and Go Again."
+      }
     },
     {
       "languages": {

@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "ice-instant-and-frostbite",
+        "summary": "Off-turn blue non-attacks from arsenal may be instants; Ice cards played off-turn create Frostbite."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,12 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "arcane-boost",
+        "cost": 1,
+        "summary": "Once per turn, boost the next arcane-damage card by 1."
+      }
     },
     {
       "languages": {

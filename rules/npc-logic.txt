@@ -1,0 +1,85 @@
+FLESH AND BLOOD (FAB) NPC TACTICAL & LIFE-AWARE ENGINE SPEC (COPY-PASTE REFERENCE)
+Extends the FaB NPC decision engine with attack selection, block/defense routing, matchup/card counters, and life-state game-phase policies.
+
+====================================================================
+0. LIFE-STATE & GAME-PHASE REGIMES
+====================================================================
+Normalize life ratio: r_self = self_life / max_life, r_opp = opp_life / max_life; also track lethal_in (max credible opponent turn damage) and lethal_out (max credible NPC turn damage).
+
+- OPENING / EARLY (both r > 0.65):
+  * Priority: establish board/auras/items, set Arsenal, preserve premium Equipment, map opponent deck/pitch colors.
+  * Defense posture: light/selective blocking; only block high-value on-hits or awkward hands.
+- MIDGAME (0.35 < r <= 0.65):
+  * Priority: tempo/damage efficiency, chain-link pressure, pitching/cycling dead threats, forcing opponent Equipment cracks.
+  * Defense posture: trade Equipment before hand cards; block when incoming value > next-turn offense loss.
+- ENDGAME / RACE (r <= 0.35 or opp_life <= 12):
+  * If lethal_out >= opp_life - expected_opp_block: ALL-IN OFFENSE (pitch defense/blocks if needed to fund lethal; skip Arsenal preservation).
+  * If lethal_in >= self_life: SURVIVAL MODE (block with hand + Equipment + Defense Reactions; spend AB/Quell/Ward/Instants even at high pitch cost).
+  * Close/even race: favor guaranteed damage (weapons, go-again chains, unpreventable/arcane lines) over variance.
+
+====================================================================
+1. ATTACK SELECTION LOGIC (WHAT TO PLAY TO ATTACK)
+====================================================================
+Score candidate attacks:
+attack_score = damage_EV + on_hit_EV + go_again_EV + chain_synergy_EV - pitch_cost_EV - disruption_risk - opp_block_tax
+
+- Lead attacks (open chain / Link 1):
+  * Prefer Go Again attacks or cheap Weapons with disruptive/conditional on-hits (discard, tap, destroy, token tax) to strip opponent cards before finishers.
+  * Avoid leading with high-cost non-Go-Again finishers unless opponent is tapped/low-card or lethal is live.
+- Chaining / Follow-up attacks (Link 2+):
+  * Extend when chain-count buffs, combo payoffs, or breakpoints apply and AP remains.
+  * Close chain early if Non-Attack Actions (NAAs), auras, or setup yield higher net EV than another marginal link.
+- Finisher / Closers:
+  * Deploy high-power / Dominate / Overpower / Attack-Reaction-backed attacks when opponent hand size is <= 2 (low reaction threat) or life is in kill range.
+- Pitch-color & cost discipline:
+  * Spend floating resources first; pitch Reds/Blues to minimize over-pitch waste; keep combo/breakpoint pieces in hand unless pitching unlocks lethal.
+
+====================================================================
+2. DEFENSE ROUTING LOGIC (WHAT TO DEFEND WITH)
+====================================================================
+Evaluate every block as: net_block_EV = (damage_prevented + denied_on_hit_EV + life_saved_value) - (card_offense_loss + equip_durability_loss + pitch_tax).
+
+- Priority order when defending:
+  1) Zero-cost/non-hand mitigation: Wards/tokens/triggers that don't cost next-turn offense (respecting 1-per-event/waste rules).
+  2) Expendable Equipment (especially Blade Break / Temper / Battleworn at low remaining life) over offensive hand cards.
+  3) Low-utility / off-line hand cards (cards that can't pay upcoming costs or miss breakpoints).
+  4) Arsenal Defense Reactions in Reaction Step (surprise value, dodges pre-block reads).
+  5) High-value hand attacks/combos: LAST RESORT (only for lethal, tempo-flipping on-hits, or game-ending breakpoints).
+- Life-aware block rules:
+  * High life (r_self > 0.65): take "fair" damage (e.g., vanilla 3-4 power with no on-hit) to keep 4-card offense.
+  * Medium/low life: block whenever on-hit snowballs (card draw, banish, resource denial, aura growth) or cumulative damage approaches lethal_in.
+  * Reserve 1-2 pitchable cards if opponent threatens Arcane/Quell/AB taxes or if you need a counter-swing.
+
+====================================================================
+3. COUNTERS BY ENEMY CARD TYPE & KEYWORD
+====================================================================
+- Vanilla / High-Power Attack Actions (no on-hit):
+  * Counter: under-block if safe; use Equipment/cheap blocks only near lethal_in; punish on crackback with efficient chains.
+- On-Hit Disruptive Attacks (discard, hand-rip, token/resource tax):
+  * Counter: OVER-BLOCK (prioritize denying the trigger over saving 1-2 HP, especially when r_self is moderate and hand has combo/pitch).
+- Go Again / Wide Chains (Link 2+):
+  * Counter: block early links to starve AP/triggers or absorb the heaviest link with Equipment; save Defense Reactions for the link that carries pumps/on-hits.
+- Dominate Attacks (<=1 hand card to block):
+  * Counter: rely on Equipment + 1 hand card + Arsenal/hand Defense Reactions in Reaction Step (do not waste extra hand cards in Defend Step).
+- Overpower Attacks (<=1 Action card to block):
+  * Counter: mix Equipment, Non-Action/Reaction defenders (where legal), and Defense Reactions; avoid multi-Action hand blocks.
+- Phantasm Attacks:
+  * Counter: if holding a legal 6+ power non-Illusionist Attack Action, block to pop it for massive tempo; otherwise evaluate raw damage vs. hand cost.
+- Attack Reaction Heavy / Pump Decks:
+  * Counter: under-block slightly in Defend Step to bait over-committing pumps, or over-block only if a single pump threatens lethal; hold Defense Reactions for Reaction Step.
+- Defense Reaction Heavy Decks:
+  * Counter: lead with Go Again/breakpoints, test reactions with lower-EV links, hold pumps until opponent commits or skip over-pumping into known traps.
+- Non-Attack Actions / Auras / Setup:
+  * Counter: apply immediate pressure (race) so setup turns can't stabilize; save Instants/hate for payoff layers.
+- Arcane / Spell / Runechant Sources:
+  * Counter: ignore physical block math; route Equipment with AB/Spellvoid/Quell, preserve pitch for per-source prevention, and race if unpreventable.
+- "Lose X Life" / Non-Damage Effects:
+  * Counter: skip damage-prevention solvers; treat as direct clock acceleration and race/kill faster.
+
+====================================================================
+4. COMPACT DECISION PSEUDOCODE HOOKS
+====================================================================
+- On Defend Step: if (lethal_in >= self_life) return max_legal_block(); else return argmax_subset(hand U equip, constraints={Dominate, Overpower, Phantasm, no_arsenal}) of net_block_EV.
+- On Reaction Step (NTP): if (unblocked_lethal || (on_hit_EV + dmg_saved_EV > def_react_value + expected_next_turn_loss)) play_best_def_react().
+- On Action Phase (TP): if (can_lethal_now()) execute_lethal_line(); else sort_legal_lines(attack_score - next_turn_setup_penalty)[0].
+- On End Phase: if (arsenal_empty) store(best_def_react || best_attack || best_instant).

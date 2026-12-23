@@ -11,5 +11,10 @@ await fs.copyFile(path.join(UI, 'html', 'index.html'), path.join(DIST, 'index.ht
 await Promise.all(['style', 'script', 'data', 'assets'].map((directory) =>
   fs.cp(path.join(UI, directory), path.join(DIST, directory), { recursive: true }),
 ));
+const d20TextureDirectory = path.join(DIST, 'assets', 'textures');
+await fs.mkdir(d20TextureDirectory, { recursive: true });
+await Promise.all(['NormalMap.png', 'roughnessDado.png'].map((filename) =>
+  fs.copyFile(path.join(ROOT, 'assets', 'textures', filename), path.join(d20TextureDirectory, filename)),
+));
 await fs.copyFile(path.join(UI, 'card-back.jpg'), path.join(DIST, 'card-back.jpg'));
 console.log(`Built static site at ${DIST}`);

@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "energy-counter-arcane",
+        "summary": "Gains energy counters from cards seen; can spend them to play a Wizard non-attack for arcane damage."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,12 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "arcane-boost",
+        "cost": 1,
+        "summary": "Once per turn, boost the next arcane-damage card by 1."
+      }
     },
     {
       "languages": {

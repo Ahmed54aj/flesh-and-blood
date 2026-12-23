@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "start-mechanologist-item",
+        "summary": "May begin with a Mechanologist item costing 2 or less in play."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,13 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "steam-counter-attack",
+        "cost": 2,
+        "powerPerCounter": 1,
+        "summary": "Load a steam counter for 2; remove one to attack, scaling with boosts this chain."
+      }
     },
     {
       "languages": {
@@ -77,7 +87,14 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 2,
+        "power": 4,
+        "rustCounter": true,
+        "summary": "Attack for 4 and gain a rust counter; destroys itself at 3 rust counters."
+      }
     },
     {
       "languages": {

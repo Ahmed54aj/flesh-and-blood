@@ -8,6 +8,13 @@ const PREVIEW_SCALE = new THREE.Vector3(4, 4, 4);
 const PREVIEW_ROTATION = new THREE.Euler(0.95, 0, 0);
 const D20_RADIUS = 0.68;
 const D20_REST_Y = D20_RADIUS * 0.85;
+const D20_TEXTURE_FACES = [
+  [0.08, 1, 0.81, 0.10], [0.28, 1, 0.81, 0.10], [0.48, 1, 0.81, 0.10], [0.68, 1, 0.81, 0.10], [0.88, 1, 0.81, 0.10],
+  [0.10, 0.81, 0.625, 0.105], [0.34, 0.81, 0.625, 0.105], [0.56, 0.81, 0.625, 0.105], [0.80, 0.81, 0.625, 0.105],
+  [0.10, 0.625, 0.438, 0.105], [0.35, 0.625, 0.438, 0.105], [0.57, 0.625, 0.438, 0.105], [0.80, 0.625, 0.438, 0.105],
+  [0.10, 0.438, 0.246, 0.105], [0.32, 0.438, 0.246, 0.105], [0.57, 0.438, 0.246, 0.105], [0.80, 0.438, 0.246, 0.105],
+  [0.07, 0.246, 0.062, 0.10], [0.32, 0.246, 0.062, 0.10], [0.57, 0.246, 0.062, 0.10],
+];
 const geo = new THREE.BoxGeometry(W, T, H); // lies flat; +y is the face, text reads toward +z
 
 function d20NumberTexture(number) {
@@ -15,11 +22,11 @@ function d20NumberTexture(number) {
   canvas.width = 128;
   canvas.height = 128;
   const context = canvas.getContext('2d');
-  context.fillStyle = '#2a2119';
+  context.fillStyle = '#c91017';
   context.beginPath();
   context.arc(64, 64, 48, 0, Math.PI * 2);
   context.fill();
-  context.strokeStyle = '#b8913f';
+  context.strokeStyle = '#7d080d';
   context.lineWidth = 5;
   context.stroke();
   context.fillStyle = '#fff2dd';
@@ -32,20 +39,33 @@ function d20NumberTexture(number) {
   return texture;
 }
 
-function createD20() {
+function createD20(normalMap, roughnessMap) {
   const sourceGeometry = new THREE.IcosahedronGeometry(D20_RADIUS, 0);
   const geometry = sourceGeometry.index ? sourceGeometry.toNonIndexed() : sourceGeometry;
+  const uvs = geometry.attributes.uv;
+  D20_TEXTURE_FACES.forEach(([centerX, topY, bottomY, halfWidth], face) => {
+    const firstVertex = face * 3;
+    uvs.setXY(firstVertex, centerX, topY);
+    uvs.setXY(firstVertex + 1, centerX - halfWidth, bottomY);
+    uvs.setXY(firstVertex + 2, centerX + halfWidth, bottomY);
+  });
+  uvs.needsUpdate = true;
   const mesh = new THREE.Group();
-  const body = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    color: '#d8bd82',
-    metalness: 0.55,
-    roughness: 0.3,
+  const body = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
+    color: '#c91017',
+    metalness: 0.12,
+    roughness: 0.34,
+    normalMap,
+    normalScale: new THREE.Vector2(0.2, 0.2),
+    roughnessMap,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
     flatShading: true,
   }));
   mesh.add(body);
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(geometry),
-    new THREE.LineBasicMaterial({ color: '#4a3020' }),
+    new THREE.LineBasicMaterial({ color: '#57090c' }),
   );
   mesh.add(edges);
 
@@ -196,6 +216,17 @@ export function createStage(host, cardBackUrl) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   host.appendChild(renderer.domElement);
   const textureLoader = new THREE.TextureLoader();
+  const loadD20Texture = (filename) => {
+    const url = new URL(`../assets/textures/${filename}`, import.meta.url).href;
+    const texture = textureLoader.load(url, undefined, undefined, () => {
+      console.warn(`Could not load d20 texture: ${url}`);
+    });
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return texture;
+  };
+  const d20NormalMap = loadD20Texture('NormalMap.png');
+  const d20RoughnessMap = loadD20Texture('roughnessDado.png');
   const textureCache = new Map();
   const textureFor = (url) => {
     if (!textureCache.has(url)) {
@@ -238,9 +269,23 @@ export function createStage(host, cardBackUrl) {
   const tweens = [];
   const clickableCards = [];
   const yourHand = [];
+  const yourEquipmentMeshes = [];
+  const pitchedCards = [];
+  const combatCards = [];
   let hovered = null;
   let preview = null;
   let initiativeActive = false;
+  let humanTurnActive = false;
+  let humanDefenseActive = false;
+  let humanReactionActive = false;
+  let cardDrag = null;
+  let suppressCardClick = false;
+  let onCardAction = () => {};
+  let reflowHumanHand = () => {};
+  let pitchCount = 0;
+  let npcPitchCount = 0;
+  let combatCount = 0;
+  let pendingPlayMesh = null;
   let boardScaleX = 1;
 
   function resize() {
@@ -382,8 +427,8 @@ export function createStage(host, cardBackUrl) {
     return new Promise((resolve) => {
       initiativeActive = true;
       hovered = null;
-      const youDie = createD20();
-      const npcDie = createD20();
+      const youDie = createD20(d20NormalMap, d20RoughnessMap);
+      const npcDie = createD20(d20NormalMap, d20RoughnessMap);
       youDie.mesh.position.set(-1.5 * boardScaleX, D20_REST_Y, 2.4);
       npcDie.mesh.position.set(1.5 * boardScaleX, D20_REST_Y, -2.4);
       diceGroup.add(youDie.mesh, npcDie.mesh);
@@ -528,7 +573,10 @@ export function createStage(host, cardBackUrl) {
   }
 
   // side: +1 = you (bottom of screen), -1 = opponent (top)
-  function deal(sideSign, player, { showHand }) {
+  function deal(sideSign, player, { showHand, onAction = () => {} }) {
+    const handMeshes = [];
+    const equipmentMeshes = [];
+    if (showHand) onCardAction = onAction;
     const rotation = sideSign < 0 ? Math.PI : 0;
     const positionFor = (key) => {
       const [x, z] = zones[key];
@@ -539,7 +587,10 @@ export function createStage(host, cardBackUrl) {
       mesh.position.copy(position);
       mesh.rotation.y = rotation;
       mesh.userData.restPosition = mesh.position.clone();
+      mesh.userData.restRotation = mesh.rotation.clone();
       clickableCards.push(mesh);
+      if (showHand && card.isEquipment && card.defense > 0) yourEquipmentMeshes.push(mesh);
+      if (!showHand && card.isEquipment && card.defense > 0) equipmentMeshes.push(mesh);
       return mesh;
     };
 
@@ -556,27 +607,158 @@ export function createStage(host, cardBackUrl) {
       const position = isWeaponSlot
         ? weaponPositions[Math.min(weaponIndex++, weaponPositions.length - 1)]
         : positionFor(equipment.slot);
-      addCard({ name: equipment.name, image: equipment.image, label: equipment.slot }, position);
+      addCard({ ...equipment, label: equipment.slot, isEquipment: true }, position);
     }
 
     let remaining = player.library.length + player.hand.length;
     const [deckX, deckZ] = zones.deck;
     const stack = makeDeckStack(deckX * sideSign * boardScaleX, deckZ * sideSign, remaining);
 
-    player.hand.forEach((card, i) => {
+    const addHandCard = (card, i, delay = 0) => {
       const mesh = makeCard(card, showHand);
       mesh.rotation.y = rotation;
       mesh.position.copy(stack.top());
-      const x = (i - (player.hand.length - 1) / 2) * 0.95 * sideSign * boardScaleX;
       mesh.userData.base = MAT_TOP + T / 2 + i * 0.002;
-      mesh.userData.restPosition = new THREE.Vector3(x, mesh.userData.base, 4.55 * sideSign);
-      moveTo(mesh, new THREE.Vector3(x, mesh.userData.base, 4.55 * sideSign), 650, 400 + i * 220);
-      setTimeout(() => stack.set(--remaining), 400 + i * 220);
+      const x = (i - (player.hand.length - 1) / 2) * 0.95 * sideSign * boardScaleX;
+      const target = new THREE.Vector3(x, mesh.userData.base, 4.55 * sideSign);
+      mesh.userData.restPosition = target.clone();
+      moveTo(mesh, target, 650, delay);
+      setTimeout(() => stack.set(--remaining), delay);
       if (showHand) {
         yourHand.push(mesh);
         clickableCards.push(mesh);
-      }
+      } else handMeshes.push(mesh);
+      return mesh;
+    };
+
+    const reflowOpponentHand = () => {
+      handMeshes.forEach((mesh, index) => {
+        const x = (index - (handMeshes.length - 1) / 2) * 0.95 * sideSign * boardScaleX;
+        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.55 * sideSign);
+        mesh.userData.restPosition = target.clone();
+        if (mesh.userData.settled) moveTo(mesh, target, 260);
+      });
+    };
+
+    const layoutHand = () => {
+      yourHand.forEach((mesh, index) => {
+        const x = (index - (yourHand.length - 1) / 2) * 0.95 * boardScaleX;
+        const target = new THREE.Vector3(x, MAT_TOP + T / 2 + index * 0.002, 4.55);
+        mesh.userData.base = target.y;
+        mesh.userData.restPosition = target.clone();
+        if (mesh !== cardDrag?.mesh && mesh.userData.settled) moveTo(mesh, target, 260);
+      });
+    };
+
+    if (showHand) reflowHumanHand = layoutHand;
+    player.hand.forEach((card, i) => {
+      addHandCard(card, i, 400 + i * 220);
     });
+    if (showHand) layoutHand();
+
+    return {
+      addCards(cards) {
+        const start = showHand ? yourHand.length : handMeshes.length;
+        cards.forEach((card, index) => addHandCard(card, start + index, 100 + index * 180));
+        if (showHand) layoutHand();
+        else reflowOpponentHand();
+      },
+      discardCard(card) {
+        const hand = showHand ? yourHand : handMeshes;
+        const index = hand.findIndex((mesh) => mesh.userData.card === card);
+        if (index < 0) return;
+        const [mesh] = hand.splice(index, 1);
+        const clickableIndex = clickableCards.indexOf(mesh);
+        if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+        group.remove(mesh);
+        if (showHand) layoutHand();
+        else reflowOpponentHand();
+      },
+      cyclePitch() {
+        const sidePitch = pitchedCards.filter((mesh) => mesh.userData.sideSign === sideSign);
+        sidePitch.forEach((mesh) => group.remove(mesh));
+        for (const mesh of sidePitch) pitchedCards.splice(pitchedCards.indexOf(mesh), 1);
+        remaining += sidePitch.length;
+        stack.set(remaining);
+        if (sideSign > 0) pitchCount = 0;
+        else npcPitchCount = 0;
+      },
+      closeCombatChain() {
+        combatCards.forEach((mesh) => {
+          if (mesh.userData.card?.isEquipment) {
+            mesh.rotation.copy(mesh.userData.restRotation);
+            moveTo(mesh, mesh.userData.restPosition, 350);
+          } else {
+            group.remove(mesh);
+          }
+        });
+        combatCards.length = 0;
+        combatCount = 0;
+      },
+      pitchCard(card) {
+        const handMesh = handMeshes.shift();
+        if (handMesh) group.remove(handMesh);
+        reflowOpponentHand();
+        const mesh = makeCard(card, true);
+        mesh.rotation.y = rotation;
+        const count = sideSign > 0 ? pitchCount++ : npcPitchCount++;
+        const [pitchX, pitchZ] = zones.pitch;
+        const column = count % 3;
+        const row = Math.floor(count / 3);
+        mesh.position.set(
+          (pitchX + (column - 1) * 0.2) * sideSign * boardScaleX,
+          MAT_TOP + T / 2 + count * 0.003,
+          (pitchZ + row * 0.34) * sideSign,
+        );
+        mesh.userData.sideSign = sideSign;
+        group.add(mesh);
+        pitchedCards.push(mesh);
+        return mesh;
+      },
+      playAttack(card) {
+        const handMesh = handMeshes.shift();
+        if (handMesh) group.remove(handMesh);
+        reflowOpponentHand();
+        const mesh = makeCard(card, true);
+        mesh.rotation.y = rotation;
+        mesh.position.copy(stack.top());
+        group.add(mesh);
+        placeCombatCard(mesh, 'attack', sideSign);
+        return mesh;
+      },
+      playWeaponAttack(weapon) {
+        const mesh = makeCard({ ...weapon, isEquipment: false, isWeaponAttackVisual: true }, true);
+        mesh.rotation.y = rotation;
+        placeCombatCard(mesh, 'attack', sideSign);
+        return mesh;
+      },
+      addDefender(card) {
+        let mesh;
+        if (card.isEquipment) {
+          mesh = equipmentMeshes.find((candidate) => candidate.userData.card.cardId === card.cardId);
+          if (!mesh) return null;
+        } else {
+          const handMesh = handMeshes.shift();
+          if (handMesh) group.remove(handMesh);
+          reflowOpponentHand();
+          mesh = makeCard(card, true);
+          mesh.rotation.y = rotation;
+          group.add(mesh);
+        }
+        placeCombatCard(mesh, 'defender', sideSign);
+        return mesh;
+      },
+      playReaction(card, isDefender = false) {
+        const handMesh = handMeshes.shift();
+        if (handMesh) group.remove(handMesh);
+        reflowOpponentHand();
+        const mesh = makeCard(card, true);
+        mesh.rotation.y = rotation;
+        group.add(mesh);
+        placeCombatCard(mesh, isDefender ? 'defender' : 'reaction', sideSign);
+        return mesh;
+      },
+    };
   }
 
   function clearInitiativeDice() {
@@ -600,8 +782,55 @@ export function createStage(host, cardBackUrl) {
     tweens.length = 0;
     clickableCards.length = 0;
     yourHand.length = 0;
+    yourEquipmentMeshes.length = 0;
+    pitchedCards.length = 0;
+    combatCards.length = 0;
+    humanTurnActive = false;
+    humanDefenseActive = false;
+    humanReactionActive = false;
+    cardDrag = null;
+    pendingPlayMesh = null;
+    pitchCount = 0;
+    combatCount = 0;
     hovered = null;
     preview = null;
+    renderer.domElement.style.cursor = 'default';
+  }
+
+  function setReactionActive(active) {
+    humanReactionActive = active;
+    if (active) {
+      humanTurnActive = true;
+      humanDefenseActive = false;
+    } else {
+      humanTurnActive = false;
+    }
+    renderer.domElement.style.cursor = 'default';
+  }
+
+  function setTurnActive(active) {
+    humanTurnActive = active;
+    if (active) {
+      humanDefenseActive = false;
+      humanReactionActive = false;
+    }
+    if (!active && cardDrag) {
+      moveTo(cardDrag.mesh, cardDrag.mesh.userData.restPosition, 260);
+      cardDrag = null;
+    }
+    renderer.domElement.style.cursor = 'default';
+  }
+
+  function setDefenseActive(active) {
+    humanDefenseActive = active;
+    if (active) {
+      humanTurnActive = false;
+      humanReactionActive = false;
+    }
+    if (!active && cardDrag) {
+      moveTo(cardDrag.mesh, cardDrag.mesh.userData.restPosition, 260);
+      cardDrag = null;
+    }
     renderer.domElement.style.cursor = 'default';
   }
 
@@ -613,8 +842,43 @@ export function createStage(host, cardBackUrl) {
     ray.setFromCamera(pointer, camera);
   }
 
+  const handPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -MAT_TOP);
+  const handPlanePoint = new THREE.Vector3();
+  const pointOnHandPlane = (event) => {
+    updatePointer(event);
+    return ray.ray.intersectPlane(handPlane, handPlanePoint) ? handPlanePoint.clone() : null;
+  };
+
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    if ((!humanTurnActive && !humanDefenseActive && !humanReactionActive) || initiativeActive || preview) return;
+    updatePointer(event);
+    const candidates = humanDefenseActive ? [...yourHand, ...yourEquipmentMeshes] : yourHand;
+    const cardMesh = ray.intersectObjects(candidates, false)[0]?.object;
+    if (!cardMesh?.userData.card || !cardMesh.userData.settled) return;
+    const point = pointOnHandPlane(event);
+    if (!point) return;
+    cardDrag = {
+      mesh: cardMesh,
+      pointerId: event.pointerId,
+      screenDistance: 0,
+      lastX: event.clientX,
+      lastY: event.clientY,
+    };
+    renderer.domElement.setPointerCapture(event.pointerId);
+    renderer.domElement.style.cursor = 'grabbing';
+    event.preventDefault();
+  });
+
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (initiativeActive) return;
+    if (cardDrag && e.pointerId === cardDrag.pointerId) {
+      const point = pointOnHandPlane(e);
+      if (point) cardDrag.mesh.position.set(point.x, MAT_TOP + T / 2 + 0.18, point.z);
+      cardDrag.screenDistance += Math.hypot(e.clientX - cardDrag.lastX, e.clientY - cardDrag.lastY);
+      cardDrag.lastX = e.clientX;
+      cardDrag.lastY = e.clientY;
+      return;
+    }
     updatePointer(e);
     hovered = preview ? null : ray.intersectObjects(clickableCards, false)[0]?.object ?? null;
     if (preview) {
@@ -622,10 +886,127 @@ export function createStage(host, cardBackUrl) {
       renderer.domElement.style.cursor = overPreview ? 'pointer' : 'default';
       return;
     }
-    renderer.domElement.style.cursor = hovered ? 'pointer' : 'default';
+    renderer.domElement.style.cursor =
+      (((humanTurnActive || humanReactionActive) && yourHand.includes(hovered)) ||
+        (humanDefenseActive && (yourHand.includes(hovered) || yourEquipmentMeshes.includes(hovered))))
+        ? 'grab'
+        : 'default';
+  });
+
+  const zoneForDrop = (point) => {
+    const [pitchX, pitchZ] = zones.pitch;
+    const scaledPitchX = pitchX * boardScaleX;
+    if (Math.abs(point.x - scaledPitchX) <= 0.85 && Math.abs(point.z - pitchZ) <= 0.95) return 'pitch';
+    if (point.x >= -5.25 * boardScaleX && point.x <= 5.25 * boardScaleX &&
+      point.z >= -0.5 && point.z <= 0.5) return 'combat';
+    return null;
+  };
+
+  const placeCombatCard = (mesh, role = 'attack', sideSign = 1) => {
+    const column = combatCount % 10;
+    const row = Math.floor(combatCount / 10);
+    if (!mesh.userData.card?.isEquipment) mesh.rotation.set(0, sideSign < 0 ? Math.PI : 0, 0);
+    moveTo(mesh, new THREE.Vector3(
+      (-4.2 + column * 0.92) * boardScaleX,
+      MAT_TOP + T / 2 + combatCount * 0.003,
+      (role === 'defender' ? -0.18 : 0.18) + row * 0.72,
+    ), 300);
+    mesh.userData.combatRole = role;
+    combatCards.push(mesh);
+    combatCount++;
+  };
+
+  const resolvePendingPlay = () => {
+    if (!pendingPlayMesh) return;
+    placeCombatCard(pendingPlayMesh);
+    pendingPlayMesh = null;
+  };
+
+  renderer.domElement.addEventListener('pointerup', (event) => {
+    if (!cardDrag || event.pointerId !== cardDrag.pointerId) return;
+    const { mesh, screenDistance } = cardDrag;
+    const point = pointOnHandPlane(event);
+    const zone = screenDistance < 12 || !point
+      ? null
+      : humanDefenseActive
+        ? zoneForDrop(point) === 'combat' ? 'defend' : null
+        : humanReactionActive
+          ? zoneForDrop(point) === 'combat' ? 'reaction' : zoneForDrop(point)
+        : zoneForDrop(point);
+    cardDrag = null;
+    if (!zone) {
+      moveTo(mesh, mesh.userData.restPosition, 260);
+      renderer.domElement.style.cursor = 'default';
+      return;
+    }
+
+    const outcome = onCardAction(zone, mesh.userData.card);
+    if (!outcome?.accepted) {
+      moveTo(mesh, mesh.userData.restPosition, 260);
+      renderer.domElement.style.cursor = 'default';
+      return;
+    }
+
+    suppressCardClick = true;
+    setTimeout(() => { suppressCardClick = false; }, 0);
+    if (zone === 'defend') {
+      if (!mesh.userData.card.isEquipment) {
+        yourHand.splice(yourHand.indexOf(mesh), 1);
+        const clickableIndex = clickableCards.indexOf(mesh);
+        if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+      }
+      placeCombatCard(mesh, 'defender', 1);
+    } else {
+      yourHand.splice(yourHand.indexOf(mesh), 1);
+      const clickableIndex = clickableCards.indexOf(mesh);
+      if (clickableIndex >= 0) clickableCards.splice(clickableIndex, 1);
+    }
+    if (zone === 'pitch') {
+      const [x, z] = zones.pitch;
+      const column = pitchCount % 3;
+      const row = Math.floor(pitchCount / 3);
+      mesh.rotation.set(0, 0, 0);
+      moveTo(mesh, new THREE.Vector3(
+        (x + (column - 1) * 0.2) * boardScaleX,
+        MAT_TOP + T / 2 + pitchCount * 0.003,
+        z + row * 0.34,
+      ), 300);
+      mesh.userData.sideSign = 1;
+      pitchedCards.push(mesh);
+      pitchCount++;
+      if (outcome.completePendingPlay) {
+        resolvePendingPlay();
+        outcome.afterPlacement?.();
+      }
+      if (outcome.completePendingReaction && pendingPlayMesh) {
+        placeCombatCard(pendingPlayMesh, pendingPlayMesh.userData.card?.defenseReaction ? 'defender' : 'reaction', 1);
+        pendingPlayMesh = null;
+        outcome.afterPlacement?.();
+      }
+    } else if (outcome.pendingPlay || outcome.pendingReaction) {
+      pendingPlayMesh = mesh;
+      mesh.rotation.set(0, 0, 0);
+      moveTo(mesh, new THREE.Vector3(-0.55 * boardScaleX, MAT_TOP + T / 2, 0.18), 300);
+    } else if (zone === 'reaction') {
+      placeCombatCard(mesh, mesh.userData.card?.defenseReaction ? 'defender' : 'reaction', 1);
+      outcome.afterPlacement?.();
+    } else if (zone === 'combat') {
+      placeCombatCard(mesh, 'attack', 1);
+      outcome.afterPlacement?.();
+    }
+    reflowHumanHand();
+    hovered = null;
+    renderer.domElement.style.cursor = 'default';
+  });
+  renderer.domElement.addEventListener('pointercancel', (event) => {
+    if (!cardDrag || event.pointerId !== cardDrag.pointerId) return;
+    moveTo(cardDrag.mesh, cardDrag.mesh.userData.restPosition, 260);
+    cardDrag = null;
+    renderer.domElement.style.cursor = 'default';
   });
 
   renderer.domElement.addEventListener('click', (e) => {
+    if (suppressCardClick || cardDrag) return;
     if (initiativeActive) return;
     updatePointer(e);
     if (preview) {
@@ -699,5 +1080,8 @@ export function createStage(host, cardBackUrl) {
     renderer.render(scene, camera);
   });
 
-  return { deal, reset, resize, rollInitiative, clearInitiativeDice, setPlaymatOptions };
+  return {
+    deal, reset, resize, rollInitiative, clearInitiativeDice, setPlaymatOptions,
+    setTurnActive, setDefenseActive, setReactionActive,
+  };
 }

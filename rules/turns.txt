@@ -1,0 +1,200 @@
+FLESH AND BLOOD (FAB) COMPLETE ENGINE & RULES SPECIFICATION (CR v2.15+ ALIGNED)
+
+====================================================================
+0. FUNDAMENTAL ARCHITECTURE: ZONES, OBJECTS, PRIORITY & STACK
+====================================================================
+
+A. ZONES (15 TOTAL) & VISIBILITY
+1. Arena (Public, in-play objects):
+   - Per-Player Equipment/Hero Slots: Hero, Head, Chest, Arms, Legs, Weapon (up to 2 slots; 2H weapons occupy both).
+   - Shared Arena Zones: Combat Chain (active chain links + previous chain links), Permanent (Auras, Items, Allies, Landmarks, Macros).
+2. Non-Arena Public Zones:
+   - Stack (shared LIFO resolution zone for cards, activated abilities, triggered layers).
+   - Pitch (per-player; cards pitched this turn remain public here until End Phase).
+   - Banished (per-player; default public unless an effect banishes face-down).
+   - Graveyard (per-player; ordered, public).
+3. Non-Arena Private Zones:
+   - Hand (per-player; private to owner).
+   - Arsenal (per-player; max 1 card unless modified; face-down by default, face-up if turned by an effect).
+   - Deck (per-player; ordered, private).
+
+B. OBJECT LIFECYCLE & STATE RULES
+- Permanents vs. Non-Permanents: Cards in the Arena (Hero, Equipment, Weapons, Auras, Items, Allies) are permanents. Tokens (created by effects; e.g., Runechant, Spectral Shield, Seismic Surge, Ash, Gold, Courage) and Macros (indefinite game-rule objects) are also Arena objects; if a Token or Macro leaves the Arena, it ceases to exist immediately.
+- Living-Cards: Only permanents with a printed/modified life property (Heroes, Allies) are living-cards and can be dealt damage or have their life totals modified. Objects on the stack cannot be targeted for damage.
+- Last Known Information (LKI): If a rule/effect requires properties of an object that no longer exists in its expected zone, the game uses a snapshot of that object's state immediately before it ceased to exist.
+- Rule Precedence: Card effect > Comprehensive Rules; "Can't" / "Only" prohibitions override "Can" / "May" permissions.
+- Game State Actions (GSA): Checked automatically whenever priority would be granted or after events resolve—handles 0-or-less life (immediate loss), lethal damage on Allies, 0-defense Temper destruction, legend/unique uniqueness checks, and unattached sub-objects.
+
+C. PRIORITY, PLAYING CARDS & THE STACK
+- Priority System: Only the player holding Priority may play a card or activate an ability. Turn-Player (TP) receives priority first; when TP passes, Non-Turn-Player (NTP) receives priority. When all players pass in succession on a non-empty stack, the top layer resolves; when all players pass in succession on an empty stack, the game advances to the next step/phase.
+- Order of Playing a Card / Activating an Ability (Strict Sequence):
+  1. Announce card/ability and move card from origin zone (Hand, Arsenal, Banished, etc.) onto the Stack as a layer.
+  2. Determine modes (for modal effects), variable values (X), and declare all legal targets.
+  3. Calculate total costs: Asset costs (Resource Points, Action Points, Life, Chi) and Effect costs (additional discards, banishes, counter removals, destructions). Apply cost increases, then cost reductions.
+  4. Pay costs:
+     - Resource costs: Spend existing floating Resource Points first. If short, pitch cards from Hand one at a time to the Pitch Zone (Red = 1, Yellow = 2, Blue = 3) until the cost is satisfied. Overpayment remains in your resource pool as floating resources. You CANNOT pitch unless paying a resource cost or instructed by an effect.
+     - Action Point (AP) cost: Deduct 1 AP for Action cards/abilities.
+  5. Layer becomes "played/activated"; triggers watching "when you play/activate..." enter the stack above it.
+- Resolution: All targets are re-verified for legality. If all targets are illegal, the layer fails to resolve (fizzles) and goes to its destination (e.g., graveyard) without generating effects. If at least one target remains legal, resolve as much of the effect as possible in printed order.
+
+====================================================================
+1. TURN STRUCTURE & PHASES (COMPLETE EXECUTION FLOW)
+====================================================================
+
+PHASE 1: START PHASE
+*No player receives priority during this phase.*
+1. Expiration: All continuous effects with duration "until the start of turn" expire simultaneously.
+2. Start-of-Turn Triggers: All abilities triggering "at the start of turn" (e.g., Aura maintenance triggers, Hero start-of-turn abilities) are placed onto the stack (TP orders their triggers first, then NTP orders theirs) and resolve automatically until the stack is empty.
+3. Advance to Action Phase.
+
+PHASE 2: ACTION PHASE
+1. Beginning-of-Action-Phase Triggers: Abilities triggering "at the beginning of the action phase" enter the stack and resolve (with priority rounds).
+2. Action Point Grant: TP gains 1 Action Point. (This base turn grant does NOT trigger "when you gain an action point" abilities.)
+3. Main Action Loop:
+   - TP gains priority.
+   - While the Stack is empty, the Combat Chain is closed, and TP has AP >= 1: TP may play an Action card or activate an Action ability.
+   - Go Again: An object can have at most one instance of Go Again (redundant instances do not stack for +2 AP). On a Non-Attack Action, Go Again grants 1 AP upon full resolution of the card's effects. On an Attack, Go Again grants 1 AP at the start of the Combat Resolution Step.
+   - Instant Window: Whenever either player holds priority (even mid-stack or during combat), they may play Instant cards or activate Instant abilities (cost: 0 AP).
+4. Phase Transition: When the Stack is empty, the Combat Chain is closed, and both players pass priority in succession without acting, advance to End Phase.
+
+PHASE 3: END PHASE
+*No player receives priority during this phase; executes sequentially.*
+1. Beginning-of-End-Phase Triggers: Abilities triggering "at the beginning of the end phase" (e.g., Channel/Flow upkeep, Blood Debt in banished zone, Quell delayed destruction, Intimidate cards returning to hand, Frostbite destruction) go onto the stack and resolve automatically.
+2. Ally Life Reset: All living Allies in the Arena have their life totals reset to their base life.
+3. Arsenal Placement: TP may move 1 card from their Hand face-down into their Arsenal, ONLY if their Arsenal is currently empty. (Cards in Arsenal cannot be pitched or used to defend during the Defend Step, but can be played if legal—such as Actions on TP's turn, or Defense Reactions/Instants on either turn.)
+4. Pitch Zone Cycling: Both players take all cards currently in their Pitch Zone and place them on the bottom of their respective Decks in any order they choose. (This order is hidden information; players do not reveal the order to opponents.)
+5. Untap: TP untaps (readies) all exhausted permanents they control.
+6. Point Wipe: All unspent Action Points and floating Resource Points for all players are erased (cannot carry resources across turns).
+7. Draw Up: TP draws cards from their Deck until their Hand size equals their Hero's Intellect (typically 4; less if affected by Intellect modifiers like Frostbite/Hypothermia or Bloodrot/etc.).
+   - Turn 1 Exception: At the end of the very first turn of the game, BOTH TP and NTP draw up to their respective Hero's Intellect.
+
+====================================================================
+2. CARD TYPES, SUBTYPES & PLAYABILITY MATRIX
+====================================================================
+
+A. ARENA CARDS (Start in Arena; never shuffled into main deck)
+- Hero: Defines Class, Talent(s), Starting Life (40 Classic Constructed, 20 Blitz), and Intellect.
+- Weapon (1H or 2H): Activated during TP's Action Phase (costs 1 AP + listed resources) to generate an attack on the combat chain. Typically limited to once per turn unless an effect grants additional activations.
+- Equipment (Head, Chest, Arms, Legs, Off-Hand):
+  - Can be placed onto the active chain link during the Defend Step to contribute its printed/modified Defense value (costs 0 AP, 0 Resources; does NOT count as activating an ability).
+  - Activated abilities on Equipment can be used whenever their timing condition (Action vs. Instant) and costs are met.
+
+B. MAIN DECK & SPECIALIZED CARDS
+- Action: Played only during TP's Action Phase with empty stack, closed combat chain, and 1 AP.
+  - Subtype: Attack Action — Placed on stack as an attack-layer; opens the Combat Chain upon resolution into the queue.
+  - Subtype: Non-Attack Action (NAA) — Generic NAAs, Auras (enter Arena permanent zone), Items (enter Arena permanent zone), Songs, Invocations, etc. Note: Playing a Non-Attack Action while the Combat Chain is open is illegal—you must close the Combat Chain first.
+- Attack Reaction: Played ONLY by the attacking Hero's controller during the Reaction Step of combat. Costs 0 AP (requires listed Resource Points). Modifies attack power, adds keywords (e.g., Dominate, Go Again), or adds on-hit triggers.
+- Defense Reaction: Played ONLY by the defending Hero's controller during the Reaction Step of combat (from Hand or Arsenal). Costs 0 AP (requires listed Resource Points). Upon resolution on the stack, the Defense Reaction card moves onto the active Chain Link as a defending card, adding its Defense value immediately. If an effect prevents the card from defending (e.g., Dominate when a hand card is already defending), the Defense Reaction cannot legally enter as a defender.
+- Instant: Costs 0 AP. May be played from Hand (or Arsenal/Banished if permitted) at ANY time the player holds priority—on either player's turn, in response to stack layers, or in any combat step that grants priority. Note: An Instant with a Defense value can ALSO be used as a defending card during the Defend Step (without playing it or paying its resource cost).
+- Block: Specialized defensive card type (no resource cost, no Action/Instant playability). Cannot be played onto the stack; can ONLY be pitched for resources or placed onto the Combat Chain as a defending card during the Defend Step.
+- Resource: Cards with no playability or defense value; exist strictly to be pitched for Resource Points (e.g., Energy Potion/Heart of Fyendal/etc. or pure resource cards).
+- Mentor: Placed face-down into Arsenal by eligible Young Heroes; triggers/flips per card text.
+
+====================================================================
+3. THE COMBAT CHAIN: 7-STEP INTERACTION PROTOCOL
+====================================================================
+When an Attack Action card is played, an Attack-layer resolves, or a Weapon/permanent attack ability is activated, the Combat Chain opens (if closed) and creates Chain Link 1. Subsequent attacks before closing create Chain Link 2, Chain Link 3, etc. Previous chain links remain on the Combat Chain until the chain closes.
+
+STEP 1: LAYER STEP
+- State: The attack sits on the stack as an unresolved attack-layer (it is NOT "attacking" yet).
+- Interaction: TP gets priority, then NTP. Players may play Instants or activate Instant abilities (e.g., activating abilities before the attack hits the chain).
+- Transition: When all players pass priority in succession on the attack-layer, the attack moves from the stack into the combat queue; once the stack is completely empty, advance to the Attack Step.
+
+STEP 2: ATTACK STEP
+- State: The attack moves onto the active Chain Link and officially becomes "attacking" (against its declared target—usually the opposing Hero, or a targetable Ally/Spectra permanent).
+- Dependence Rule: From the Attack Step until the Damage Step, the attacking object must continue to exist on the active chain link and have at least one legal target; if it ceases to exist (e.g., Spectra destroys it, or an effect removes it) and nothing else is queued, the Combat Chain closes immediately.
+- Interaction: All "When you attack..." / "When this attacks..." triggered abilities enter the stack. Priority passes (TP then NTP) for Instants. When the stack empties and both pass, advance to Defend Step.
+
+STEP 3: DEFEND STEP
+- State: The defending Hero's controller declares ALL initial defenders simultaneously in a single action (costs 0 AP, 0 Resources):
+  - Eligible defenders: Cards from Hand that have a Defense value (Actions, Attack Reactions, Defense Reactions, Instants, Blocks) + eligible Equipment in the Arena with a Defense value (unless exhausted/prohibited).
+  - Illegal defenders: Cards in Arsenal (cannot block in Defend Step), cards without a Defense value (no shield icon), Equipment that already defended on an earlier chain link of the *current* open Combat Chain (Equipment can only defend once per Combat Chain unless removed/re-equipped or specifically allowed).
+  - Keyword Restrictions checked at declaration:
+    * Dominate: Defending hero cannot defend with more than 1 card from their hand (Equipment does not count toward this limit; Defense Reactions from hand count toward this limit).
+    * Overpower: Defending hero cannot defend with more than 1 Action card.
+    * Phantasm: If defended by a non-Illusionist Attack Action card with 6 or more power, Phantasm triggers (destroying the attacking Illusionist card and closing the chain upon resolution).
+- Interaction: After defenders are declared, "When this defends..." triggers enter the stack, followed by a round of priority (TP then NTP) for Instants. When stack is empty and both pass, advance to Reaction Step.
+
+STEP 4: REACTION STEP
+- State: The tactical response window after initial blockers are locked in.
+- Interaction:
+  - TP receives priority first: May play Attack Reactions, play Instants, or activate Attack Reaction/Instant abilities.
+  - NTP receives priority next: May play Defense Reactions (from Hand or Arsenal), play Instants, or activate Defense Reaction/Instant abilities.
+  - Every card/ability played goes onto the Stack (LIFO). Players exchange priority after each resolution until the Stack is empty and both players pass in succession.
+- Transition: Advance to Damage Step.
+
+STEP 5: DAMAGE STEP
+- State & Immediate Calculation (BEFORE Priority):
+  1. Immediately upon entering the Damage Step, the game sums the total Power of the attacking object and the total Defense of all public defending objects on the active chain link.
+  2. If Total Power > Total Defense, physical combat damage equal to (Total Power - Total Defense) is dealt to the attack target (modified by any active prevention/replacement effects).
+  3. If at least 1 damage is actually dealt to the target after prevention/replacement effects, a **Hit Event** occurs on the active chain link.
+- Interaction (AFTER Damage Calculation):
+  - All "When this hits..." / "When this deals damage..." triggers go onto the stack.
+  - TP then NTP receive priority to respond to on-hit triggers using Instants.
+  - *Crucial Timing Lock:* You CANNOT play Attack Reactions, Defense Reactions, or power-pumping Instants in the Damage Step to change the damage already calculated; damage calculation has already happened upon step entry.
+- Transition: When the stack is empty and both pass, advance to Resolution Step.
+
+STEP 6: RESOLUTION STEP
+- State:
+  1. If the attacking object has **Go Again**, TP immediately gains 1 Action Point at the start of this step.
+  2. Chain link resolves.
+- Interaction:
+  - TP then NTP receive priority.
+  - If TP has AP >= 1 (e.g., from Go Again), TP can immediately play another Attack Action or activate a Weapon attack to open **Chain Link 2** (which transitions directly back to the Layer Step while keeping the Combat Chain open—preserving chain-link count and "attacked earlier on this combat chain" conditions).
+  - TP can also play Instants.
+  - If TP wants to play a Non-Attack Action, or is finished attacking, TP passes priority; once both pass on an empty stack, advance to Close Step.
+
+STEP 7: CLOSE STEP
+- State (*No player receives priority*):
+  1. The Combat Chain closes.
+  2. All non-permanent attacking cards (Attack Actions) and defending cards from hand / Defense Reactions on ALL chain links of the closing Combat Chain are moved to their owners' Graveyards.
+  3. Attacking Weapons return to their Weapon zones.
+  4. Defending Equipment returns to its Equipment slots, applying post-combat durability keywords for each piece that defended on the chain:
+     - **Battleworn:** Put a -1 Defense counter on the Equipment.
+     - **Temper:** Put a -1 Defense counter on the Equipment; if its Defense is now 0, destroy it.
+     - **Blade Break:** Destroy the Equipment.
+     - (Equipment with none of these keywords returns undamaged.)
+  5. Game returns to TP's main Action Phase (or End Phase if TP passes).
+
+====================================================================
+4. DAMAGE CALCULATION, LAYER ORDERING & PREVENTION ENGINE
+====================================================================
+
+A. CONTINUOUS EFFECT EVALUATION (POWER & DEFENSE STAGES)
+When calculating Attack Power or Card Defense, continuous effects apply in strict dependency/layer order:
+1. Base printed value (or effects setting base power/defense).
+2. Characteristic-defining / multiplicative effects (e.g., "double this attack's power").
+3. Additive/subtractive modifiers (+X / -X power or defense, -1 defense counters).
+4. Conditional comparison checks (e.g., "if this attack's power is greater than its base power") are evaluated after modifiers apply.
+
+B. PHYSICAL DAMAGE FORMULA & HIT RULES
+- Formula:
+  $$\text{Physical Damage} = \max\left(0,\ \text{Total Attack Power} - \sum \text{Defending Cards' Defense}\right)$$
+- Hit Definition:
+  - "Hit" is a discrete game event generated ONLY when an attack deals > 0 combat damage during the Damage Step.
+  - If Total Power <= Total Defense, damage is 0 -> NO Hit.
+  - If Total Power > Total Defense, but prevention/replacement effects reduce final damage dealt to 0 -> NO Hit.
+  - If Total Power > Total Defense, and prevention reduces damage from 4 down to 1 -> 1 damage is dealt -> YES, Hit triggers still fire.
+  - Non-combat damage (Arcane damage, direct physical effect damage outside the Damage Step) and "Lose X life" NEVER count as a "Hit."
+
+C. ARCANE DAMAGE & NON-COMBAT DAMAGE
+- Arcane Damage is dealt exclusively by card effects (spells, Runechants, weapon/hero abilities) stating "deal X arcane damage."
+- Standard Defense values on hand cards, Equipment armor, and Defense Reactions ONLY stop Physical Combat Damage—they provide 0 protection against Arcane Damage.
+- Per-Source Evaluation: If multiple Runechants or multiple spells deal arcane damage, each resolves as a separate damage event (e.g., 3 Runechant triggers = three separate 1-arcane-damage events, NOT one 3-damage event).
+
+D. REPLACEMENT & PREVENTION EFFECTS (ORDER OF OPERATIONS)
+Any effect containing "instead" or "prevent" is a Replacement Effect that intercepts an event before it occurs.
+1. Ordering Rule: The **affected player** (the player being dealt damage, or the controller of the permanent being dealt damage) chooses the exact sequence in which all applicable replacement/prevention effects apply.
+   - *Tactical Example:* You are taking 3 Arcane Damage and control *Ward 1* (mandatory, free) and *Arcane Barrier 1* (optional, costs 1 resource). Because you are the affected player, you can choose to apply *Ward 1* first (destroying the Ward aura to drop damage from 3 to 2) and then pay 1 resource for *Arcane Barrier 1* (dropping it from 2 to 1)—or vice versa. If you have *Arcane Barrier 1* and a source that prevents 2 damage, applying the 2-prevention first drops damage to 1 so you only pay 1 resource instead of 2.
+2. Single-Application Rule: A single replacement/prevention effect can apply **at most once** to any single damage event.
+   - Multiple distinct sources stack: Having three pieces of Equipment with *Arcane Barrier 1* gives three separate prevention effects, allowing you to pay 1+1+1 = 3 resources to prevent 3 arcane damage from a single spell.
+   - One piece of Equipment with *Arcane Barrier 1* CANNOT be paid three times for a single 3-arcane-damage spell; it can prevent at most 1 damage per spell.
+3. Prevention Keyword Mechanics:
+   - **Arcane Barrier X:** Static ability. When your hero would be dealt arcane damage, you *may* pay X floating Resource Points (pitching if needed) to prevent X of that arcane damage. Equipment stays in play.
+   - **Spellvoid X:** Static ability. When your hero would be dealt arcane damage, you *may* destroy the Spellvoid permanent to prevent X of that arcane damage.
+   - **Ward X:** Static ability (**MANDATORY**, no "may"). When your hero would be dealt damage of *any* type (physical or arcane), you MUST destroy the Ward object to prevent X of that damage. Unused prevention from Ward X is wasted (e.g., Ward 3 against 1 damage destroys the Ward 3 object and prevents 1 damage; the remaining 2 prevention does not carry over). Even if damage is marked "cannot be prevented," Ward still triggers and destroys itself.
+   - **Quell X:** Static ability. When your hero would be dealt damage of *any* type, you *may* pay up to X Resource Points to prevent that much damage; if you do, a delayed trigger destroys the Quell permanent at the beginning of the next End Phase.
+4. "Lose X Life" vs. Damage:
+   - Effects reading "Target hero loses X life" (e.g., Bloodrot Pox, certain Runeblade/Assassin/Shadow effects) directly subtract from the Hero's life total. Life loss is NOT damage—it bypasses Equipment defense, Ward, Arcane Barrier, Spellvoid, Quell, and all damage-prevention shields.
+5. Immediate State-Based Death:
+   - Whenever a Hero's life total reaches 0 or less (even mid-stack before remaining triggers or chain links resolve), Game State Actions immediately end the game.

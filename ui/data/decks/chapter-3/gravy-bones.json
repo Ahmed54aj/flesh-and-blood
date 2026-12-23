@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "gold-draw-and-watery-grave",
+        "summary": "Can destroy Gold to draw then discard; blue cards entering graveyard enable watery grave plays."
+      }
     },
     {
       "languages": {

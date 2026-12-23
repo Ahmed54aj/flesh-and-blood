@@ -25,7 +25,12 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "spectral-shield-discount-and-token",
+        "activationCost": 2,
+        "summary": "First Spectral Shield attack each turn costs 1 less; create a shield with a +1 counter."
+      }
     },
     {
       "languages": {
@@ -51,7 +56,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 0,
+        "requiresAura": true,
+        "goAgainCondition": "aura-attack-has-counter",
+        "summary": "Auras gain base attack equal to Ward; aura attacks with counters gain Go Again."
+      }
     },
     {
       "languages": {

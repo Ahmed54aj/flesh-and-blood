@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "repeat-weapon-hit",
+        "summary": "The first weapon hit each turn may enable another attack with that weapon."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,14 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 1,
+        "power": 3,
+        "hitCounter": true,
+        "summary": "Attack for 3; its second hit each turn adds a counter, cleared if it misses the turn."
+      }
     },
     {
       "languages": {

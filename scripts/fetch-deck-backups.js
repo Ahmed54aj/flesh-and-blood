@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getCardAbility } from '../ui/script/character-weapon-rules.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = path.join(ROOT, 'ui', 'data', 'decks');
@@ -43,6 +44,10 @@ async function main() {
     await Promise.all(products.slice(i, i + 4).map(async (product) => {
       try {
         const details = await getJson(`${PRODUCT_CARDS_URL}${encodeURIComponent(product.slug)}/`);
+        for (const card of details.cards || []) {
+          const ability = getCardAbility(card.printed_name, card.printed_typebox);
+          if (ability) card.ability = ability;
+        }
         const directory = path.join(OUTPUT, `chapter-${product.chapter}`);
         await fs.mkdir(directory, { recursive: true });
         await fs.writeFile(path.join(directory, product.filename), `${JSON.stringify(details, null, 2)}\n`);

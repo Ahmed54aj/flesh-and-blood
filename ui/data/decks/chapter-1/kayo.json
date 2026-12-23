@@ -25,7 +25,11 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "ability": "weapon-zone-and-high-cost-bonus",
+        "summary": "Limited to one 1H weapon/off-hand; attacks gain power while a cost-6 card is outside the chain."
+      }
     },
     {
       "languages": {
@@ -51,7 +55,15 @@
           },
           "layout_position": 10
         }
-      ]
+      ],
+      "ability": {
+        "activation": "attack",
+        "cost": 2,
+        "power": 3,
+        "goAgainCondition": "discarded-cost-at-least",
+        "conditionValue": 6,
+        "summary": "Attack for 3; gains Go Again if a cost-6-or-higher card was discarded this turn."
+      }
     },
     {
       "languages": {

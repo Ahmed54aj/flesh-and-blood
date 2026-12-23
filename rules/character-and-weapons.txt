@@ -1,0 +1,40 @@
+FLESH AND BLOOD (FAB) HERO & WEAPON ENGINE SPEC (COPY-PASTE REFERENCE)
+Terminology note: "Legendary" is a deckbuilding rarity/copy restriction (typically 1 per constructed deck), not a separate character type; the character permanent is the Hero.
+
+====================================================================
+1. HERO IDENTITY, STATS & ZONE RULES
+====================================================================
+- Identity & Legality: Hero Class and Talent(s) (e.g., Earth, Lightning, Draconic, Chaos) gate legal main-deck, inventory, and weapon cards alongside Generic cards.
+- Core Stats: Starting Life (commonly 40 adult, 20 Young, subject to format/card rules) and Intellect (hand draw-up target at End Phase).
+- Arena Anchor: Hero is a permanent and living-card anchor for life totals, damage targets, and "you" / "your hero" references.
+- Ally Combat Role: Attacking with an ally still makes you the attacking hero; having an ally attacked still makes you the defending hero, though you cannot declare defending cards from hand/equipment for an ally target.
+
+====================================================================
+2. WEAPON ZONES, SLOTS & PERSISTENCE
+====================================================================
+- Weapon Zones: 2 per player in the Arena.
+- 1H (One-Handed): Occupies 1 weapon zone (enables dual-wielding two 1H weapons or pairing with a compatible off-hand).
+- 2H (Two-Handed): Occupies both weapon zones (cannot share with another weapon unless a subtype rule permits).
+- Subtypes & Caps:
+  * Off-Hand: Occupies a weapon zone; capped at 1 per player.
+  * Quiver: Capped at 1 per player; slot-sharing follows 2H bow rules where specified.
+  * Perched: Analogous slot-sharing rules with eligible 2H weapons when no empty slot exists.
+- Persistence: Weapons remain in the Arena across turns and chains, returning to their weapon zones when the Combat Chain closes.
+
+====================================================================
+3. HERO x WEAPON INTERACTIONS & TRIGGERS
+====================================================================
+- Static/Passive Modifiers: Heroes can apply continuous effects to attacks, chain links, pitch counts, or zone-specific cards.
+- Activation Gates: Typically Once per Turn Action (or conditional), requiring AP and resource costs (floating pool first, then pitching).
+- Cross-Link Context: Attack Reactions and equipment abilities can target the active chain link or check prior weapon attacks on the open Combat Chain.
+- Partial Fizzling / Target Legality: If a weapon-targeting effect loses its weapon (e.g., destroyed earlier on the stack), weapon-dependent clauses fail while independent parts evaluate remaining legal targets per current rules.
+- Hero-Only Gating: Gate hero-on-hit triggers on target type (Hero vs. Ally).
+
+====================================================================
+4. CALCULATIONS, KEYWORDS & ENGINE EDGE CASES
+====================================================================
+- Physical Damage: max(0, Total Attack Power - sum(Public Defending Cards' Defense)) in the Damage Step; Hit requires > 0 final damage after prevention/replacement effects.
+- Go Again: Native or granted; duplicate instances do not stack for extra AP grants.
+- Block Restrictions: Enforce Dominate and Overpower on weapon chain links.
+- Instant Timing: Effects granting instant timing bypass AP/turn-window gates while preserving underlying classification checks.
+- Target-Loss Behavior: Losing one target does not automatically blank an entire stack layer; evaluate remaining legal targets independently.

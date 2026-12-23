@@ -1,11 +1,27 @@
 import { createStage } from './scene.js';
-import { newPlayer, draw, groupBySlot, npcPickEquipment, SINGLE_SLOTS } from './game.js';
+import {
+  newPlayer, draw, groupBySlot, npcPickEquipment, choosePitchCards, chooseNpcAttack, chooseNpcDefenders,
+  chooseNpcReaction, chooseNpcWeaponAttack, SINGLE_SLOTS,
+} from './game.js';
+import {
+  applyReactionEffect, calculateCombatDamage, createCombatChain, createCombatLink as makeCombatLink,
+  grantGoAgain, passCombatPriority,
+} from './combat.js';
+import {
+  evaluateWeaponAttack, getCardAbility, isLegalWeaponLoadout,
+} from './character-weapon-rules.js';
 
 const $ = (s) => document.querySelector(s);
 const state = {
   products: [], deckCache: new Map(), you: null, npc: null, stage: null,
   pickerIndex: { you: 0, npc: 0 }, pickerRender: { you: 0, npc: 0 }, pickerDirection: { you: '', npc: '' },
   tutorialSlides: [], tutorialIndex: 0, catalogError: '',
+  humanBoard: null, resources: 0, actionPoints: 0, turnNumber: 0, turnTimer: null,
+  pendingPlay: null, combatChain: null, firstGameTurn: true, npcResources: 0,
+  pendingReaction: null, currentPlayer: null, phase: 'menu', opponentBoard: null,
+  usedEquipment: new Set(), usedWeapons: new Set(), pitchedCostsThisTurn: [],
+  npcPitchedCostsThisTurn: [], discardedCostThisTurn: 0, npcDiscardedCostThisTurn: 0,
+  lightningPlayedThisTurn: false, npcLightningPlayedThisTurn: false, npcTurnIsFirst: false,
 };
 const APP_ROOT = new URL('../', import.meta.url);
 const PRODUCT_GROUPS_URL = 'https://api.cardvault.fabtcg.com/carddb/api/v1/product-groups-products/?page_size=150';
@@ -64,14 +80,26 @@ function toDeck(product, details) {
   if (!heroCard) throw new Error(`No hero card in ${product.slug}`);
 
   const typebox = (card) => card.printed_typebox || '';
+  const numericValue = (value) => /^\d+$/.test(String(value ?? '').trim()) ? Number(value) : null;
+  const rulesText = (card) => [
+    card.rules_text, card.rulesText, card.printed_text, card.printed_effect, card.card_text,
+  ].filter((value) => typeof value === 'string').join(' ');
   const equipmentCards = cards.filter((card) => /\b(Equipment|Weapon)\b/i.test(typebox(card)));
   const equipment = equipmentCards.map((card) => {
     const slot = typebox(card).match(/-\s*(Head|Chest|Arms|Legs)\s*$/i)?.[1]?.toLowerCase();
     return {
       name: card.printed_name,
+      cardId: card.card_id,
       image: imageUrl(card),
+      type: typebox(card),
       grip: typebox(card).match(/\b(1H|2H)\b/i)?.[1].toUpperCase() || null,
-      slot: /\bWeapon\b/i.test(typebox(card)) ? 'weapon' : (slot || 'other'),
+      offHand: /\bOff-Hand\b/i.test(typebox(card)),
+      slot: /\b(Weapon|Off-Hand)\b/i.test(typebox(card)) ? 'weapon' : (slot || 'other'),
+      defense: numericValue(card.printed_defense) || 0,
+      goAgain: Boolean(card.goAgain || /\bgo again\b/i.test(rulesText(card))),
+      combatRules: card.combatRules || {},
+      ability: card.ability || getCardAbility(card.printed_name, typebox(card)),
+      isEquipment: true,
     };
   });
   const allCards = cards.map((card) => ({
@@ -81,18 +109,33 @@ function toDeck(product, details) {
     type: typebox(card),
     image: imageUrl(card),
     pitch: Number(card.printed_pitch) || 0,
+    cost: /^\d+$/.test(String(card.printed_cost ?? '').trim()) ? Number(card.printed_cost) : null,
+    power: numericValue(card.printed_power) || 0,
+    defense: numericValue(card.printed_defense) || 0,
+    ability: card.ability || getCardAbility(card.printed_name, typebox(card)),
   }));
 
   const playableCards = cards
     .filter((card) => card !== heroCard && !equipmentCards.includes(card) && !/\bToken\b/i.test(typebox(card)))
     .map((card) => {
       const pitch = Number(card.printed_pitch) || 0;
+      const printedCost = String(card.printed_cost ?? '').trim();
       return {
         cardId: card.card_id,
         name: card.printed_name,
         image: imageUrl(card),
         qty: 1,
         pitch,
+        cost: numericValue(printedCost),
+        power: numericValue(card.printed_power) || 0,
+        defense: numericValue(card.printed_defense) || 0,
+        type: typebox(card),
+        attackAction: /\bAction\b.*\bAttack\b/i.test(typebox(card)),
+        attackReaction: /\bAttack Reaction\b/i.test(typebox(card)),
+        defenseReaction: /\bDefense Reaction\b/i.test(typebox(card)),
+        goAgain: Boolean(card.goAgain || /\bgo again\b/i.test(rulesText(card))),
+        combatRules: card.combatRules || {},
+        ability: card.ability || getCardAbility(card.printed_name, typebox(card)),
         color: ({ 1: 'red', 2: 'yellow', 3: 'blue' })[pitch] || null,
       };
     });
@@ -108,6 +151,8 @@ function toDeck(product, details) {
       image: imageUrl(heroCard),
       intellect: stat(heroCard.printed_intellect, 4),
       life: stat(heroCard.printed_life, 20),
+      type: typebox(heroCard),
+      ability: heroCard.ability || getCardAbility(heroCard.printed_name, typebox(heroCard)),
     },
     equipment,
     cards: playableCards,
@@ -139,7 +184,7 @@ function setMenuLocked(locked) {
 }
 
 function showMenuScreen(screenId) {
-  for (const id of ['main-menu', 'mode-menu', 'tutorial-screen', 'decklist-screen', 'hero-selection']) {
+  for (const id of ['game-selection', 'magic-coming-soon', 'main-menu', 'mode-menu', 'tutorial-screen', 'decklist-screen', 'hero-selection']) {
     $(`#${id}`).hidden = id !== screenId;
   }
 }
@@ -468,44 +513,43 @@ function chooseEquipment(deck) {
   box.innerHTML = '';
   for (const { slot, items } of groupBySlot(deck.equipment)) {
     const single = SINGLE_SLOTS.includes(slot);
-    const oneHanded = items.map((item, index) => item.grip === '1H' ? index : -1).filter((index) => index >= 0);
-    const twoHanded = items.map((item, index) => item.grip !== '1H' ? index : -1).filter((index) => index >= 0);
-    const defaults = slot !== 'weapon'
-      ? []
-      : oneHanded.length >= 2
-        ? oneHanded.slice(0, 2)
-        : twoHanded.slice(0, 1);
+    const weaponZones = deck.hero.ability?.ability === 'weapon-zone-and-high-cost-bonus' ? 1 : 2;
+    const oneHanded = items.map((item, index) => item.grip !== '2H' ? index : -1).filter((index) => index >= 0);
+    const twoHanded = items.map((item, index) => item.grip === '2H' ? index : -1).filter((index) => index >= 0);
+    const defaults = [];
+    if (slot === 'weapon') {
+      const legalPair = oneHanded.flatMap((first, index) =>
+        oneHanded.slice(index + 1).map((second) => [first, second]))
+        .find((pair) => isLegalWeaponLoadout(pair.map((index) => items[index]), weaponZones));
+      const firstTwoHanded = twoHanded.find((index) =>
+        isLegalWeaponLoadout([items[index]], weaponZones));
+      defaults.push(...(legalPair || (firstTwoHanded === undefined ? [] : [firstTwoHanded])));
+      if (!defaults.length && oneHanded.length) defaults.push(oneHanded[0]);
+    }
     const g = document.createElement('div');
     g.className = 'group';
     g.innerHTML = `<h3>${slot}</h3>`;
     items.forEach((item, i) => {
       const id = `eq-${slot}-${i}`;
       g.insertAdjacentHTML('beforeend',
-        `<label for="${id}"><input id="${id}" name="${slot}" type="${single ? 'radio' : 'checkbox'}" value="${i}" ${slot === 'weapon' ? `data-grip="${item.grip === '1H' ? '1H' : '2H'}"` : ''} ${single && i === 0 ? 'checked' : ''} ${defaults.includes(i) ? 'checked' : ''}>${item.name}</label>`);
+        `<label for="${id}"><input id="${id}" name="${slot}" type="${single ? 'radio' : 'checkbox'}" value="${i}" ${slot === 'weapon' ? `data-grip="${item.grip === '2H' ? '2H' : '1H'}" data-off-hand="${item.offHand}"` : ''} ${single && i === 0 ? 'checked' : ''} ${defaults.includes(i) ? 'checked' : ''}>${item.name}</label>`);
     });
     if (slot === 'weapon') {
       const inputs = [...g.querySelectorAll('input[name="weapon"]')];
+      const weaponFor = (input) => ({
+        grip: input.dataset.grip,
+        offHand: input.dataset.offHand === 'true',
+      });
       const updateWeaponOptions = () => {
         const selected = inputs.filter((input) => input.checked);
-        const hasTwoHanded = selected.some((input) => input.dataset.grip === '2H');
-        const selectedOneHanded = selected.filter((input) => input.dataset.grip === '1H').length;
         for (const input of inputs) {
-          if (input.checked) {
-            input.disabled = false;
-          } else if (input.dataset.grip === '1H') {
-            input.disabled = oneHanded.length < 2 || hasTwoHanded || selectedOneHanded >= 2;
-          } else {
-            input.disabled = hasTwoHanded || selectedOneHanded > 0;
-          }
+          input.disabled = !input.checked &&
+            !isLegalWeaponLoadout([...selected.map(weaponFor), weaponFor(input)], weaponZones);
         }
       };
       inputs.forEach((input) => input.addEventListener('change', () => {
-        if (input.checked && input.dataset.grip === '2H') {
-          inputs.filter((other) => other !== input).forEach((other) => { other.checked = false; });
-        } else if (input.checked) {
-          inputs.filter((other) => other.dataset.grip === '2H').forEach((other) => { other.checked = false; });
-          const selectedOneHanded = inputs.filter((other) => other.checked && other.dataset.grip === '1H');
-          if (selectedOneHanded.length > 2) input.checked = false;
+        if (input.checked && !isLegalWeaponLoadout(inputs.filter((other) => other.checked).map(weaponFor), weaponZones)) {
+          input.checked = false;
         }
         updateWeaponOptions();
       }));
@@ -532,7 +576,8 @@ async function startGame() {
   const matOptions = await choosePlaymat();
   if (!matOptions) return;
   const youEquip = await chooseEquipment(state.you);
-  const npcEquip = npcPickEquipment(state.npc.equipment);
+  const npcWeaponZones = state.npc.hero.ability?.ability === 'weapon-zone-and-high-cost-bonus' ? 1 : 2;
+  const npcEquip = npcPickEquipment(state.npc.equipment, npcWeaponZones);
   $('#menu').hidden = true;
   for (const id of ['#stage', '#initiative-status']) $(id).hidden = false;
   state.stage ||= createStage($('#stage'), new URL('../card-back.jpg', import.meta.url).href);
@@ -545,21 +590,747 @@ async function startGame() {
   await new Promise((resolve) => setTimeout(resolve, 1600));
   $('#initiative-status').hidden = true;
   state.stage.clearInitiativeDice();
-  for (const id of ['#hud', '#quit']) $(id).hidden = false;
+  for (const id of ['#hud', '#turn-panel', '#quit']) $(id).hidden = false;
 
   const you = newPlayer(state.you, youEquip);
   const npc = newPlayer(state.npc, npcEquip);
   draw(you);
   draw(npc);
-  state.stage.deal(-1, npc, { showHand: false });
-  state.stage.deal(1, you, { showHand: true });
+  state.opponentBoard = state.stage.deal(-1, npc, { showHand: false });
+  state.you = you;
+  state.npc = npc;
+  state.resources = 0;
+  state.npcResources = 0;
+  state.actionPoints = 0;
+  state.turnNumber = 0;
+  state.pendingPlay = null;
+  state.pendingReaction = null;
+  state.combatChain = null;
+  state.firstGameTurn = true;
+  state.currentPlayer = null;
+  state.npcTurnIsFirst = false;
+  state.phase = 'setup';
+  state.usedEquipment.clear();
+  state.humanBoard = state.stage.deal(1, you, {
+    showHand: true,
+    onAction: handleCardDrop,
+  });
+  updatePlayerHud();
 
-  const line = (p, label) =>
-    `<div><strong>${label}: ${p.hero.name}</strong><small>Life ${p.life} - Hand ${p.hand.length} - Deck ${p.library.length}</small></div>`;
-  $('#hud').innerHTML = line(npc, 'Opponent') + line(you, 'You');
+  if (rolls.first === 'NPC') {
+    beginNpcTurn(true);
+  } else {
+    beginHumanTurn();
+  }
+}
+
+function updatePlayerHud() {
+  const line = (player, label) =>
+    `<div><strong>${label}: ${player.hero.name}</strong><small>Life ${player.life} - Hand ${player.hand.length} - Deck ${player.library.length}</small></div>`;
+  $('#hud').innerHTML = line(state.npc, 'Opponent') + line(state.you, 'You');
+  const resourceOwner = state.phase === 'reaction'
+    ? state.combatChain?.priority
+    : state.phase === 'reaction-payment' ? 'you' : state.currentPlayer;
+  const resources = resourceOwner === 'npc' ? state.npcResources : state.resources;
+  $('#resource-count').textContent = `Resources: ${resources}`;
+  $('#action-points').textContent = `Action Points: ${state.actionPoints}`;
+  updateWeaponControls();
+  updateCombatHud();
+}
+
+function updateWeaponControls() {
+  const select = $('#weapon-choice');
+  const button = $('#activate-weapon');
+  const weapons = state.you?.equipment.filter((item) =>
+    item.slot === 'weapon' && item.ability?.activation === 'attack') || [];
+  select.replaceChildren(...weapons.map((weapon) => {
+    const option = document.createElement('option');
+    option.value = weapon.cardId;
+    option.textContent = weapon.name;
+    option.disabled = state.usedWeapons.has(weapon.cardId);
+    return option;
+  }));
+  const canAct = state.phase === 'action' && state.currentPlayer === 'you' &&
+    state.actionPoints > 0 && state.combatChain?.attacker !== 'npc' && weapons.length > 0;
+  select.hidden = !canAct;
+  button.hidden = !canAct;
+  button.disabled = !weapons.some((weapon) => !state.usedWeapons.has(weapon.cardId));
+}
+
+function updateCombatHud() {
+  const chain = state.combatChain;
+  const phase = state.phase;
+  const link = chain?.currentLink || (phase === 'resolution' ? chain?.resolvedLink : null);
+  const actionPointPhases = ['action', 'payment', 'resolution'];
+  const resourcePhases = ['action', 'payment', 'reaction', 'reaction-payment'];
+  $('#action-points').hidden = !actionPointPhases.includes(phase);
+  $('#resource-count').hidden = !resourcePhases.includes(phase);
+
+  const combatPhases = ['attack', 'defend', 'reaction', 'reaction-payment', 'damage', 'resolution'];
+  const defense = link?.defenders.reduce((sum, entry) => sum + (entry.card.defense || 0), 0) || 0;
+  let summary = '';
+  if (chain && phase === 'action' && !link) {
+    summary = `Open chain: ${chain.links.length} link${chain.links.length === 1 ? '' : 's'}`;
+  } else if (chain && link && combatPhases.includes(phase)) {
+    const number = chain.links.length;
+    if (phase === 'damage') {
+      summary = `Damage: ${link.attackPower} - ${defense} = ${Math.max(0, link.attackPower - defense)}`;
+    } else if (phase === 'resolution') {
+      summary = `Link ${number} resolved${link.goAgain ? ' · Go Again' : ''}`;
+    } else if (phase === 'reaction' || phase === 'reaction-payment') {
+      summary = `Reaction · Link ${number} · ${link.attackPower} power / ${defense} defense · ${chain.priority === 'you' ? 'Your' : "NPC's"} priority`;
+    } else if (phase === 'defend') {
+      summary = `Defend · Link ${number} · ${link.attackPower} power / ${defense} defense`;
+    } else {
+      summary = `Attack · Link ${number} · ${link.attackPower} power`;
+    }
+  }
+  $('#combat-status').hidden = !summary;
+  $('#combat-status').textContent = summary;
+  $('#toggle-go-again').hidden = !link || chain.attacker !== 'you' ||
+    !['attack', 'defend', 'reaction', 'reaction-payment'].includes(state.phase);
+  $('#toggle-go-again').textContent = link?.goAgain ? 'Remove Go Again' : 'Grant Go Again';
+  $('#pass-priority').hidden = state.phase !== 'reaction' || chain?.priority !== 'you';
+  $('#close-chain').hidden = state.phase !== 'action' || chain?.attacker !== 'you';
+  $('#confirm-defense').hidden = state.phase !== 'defend' || chain?.attacker !== 'npc';
+  $('#end-turn').hidden = state.phase !== 'action' || state.currentPlayer !== 'you';
+}
+
+function rejectCardDrop(message) {
+  $('#turn-status').textContent = message;
+  return { accepted: false };
+}
+
+function getReactionRule(card) {
+  if (card.combatRules?.attackPower || card.combatRules?.onHitDiscard || card.combatRules?.defense) {
+    return {
+      attackPower: Number(card.combatRules.attackPower) || 0,
+      requiresAttackCost: Number(card.combatRules.requiresAttackCost) || 0,
+      onHitDiscard: Boolean(card.combatRules.onHitDiscard),
+      defense: Number(card.combatRules.defense) || 0,
+    };
+  }
+  if (card.name.toLowerCase() === 'pummel' && card.attackReaction) {
+    return { attackPower: 4, requiresAttackCost: 2, onHitDiscard: true };
+  }
+  if (card.defenseReaction && (card.defense || 0) > 0) {
+    return { defense: card.defense };
+  }
+  return null;
+}
+
+function openCombatChain(attacker) {
+  if (!state.combatChain) state.combatChain = createCombatChain(attacker);
+  return state.combatChain;
+}
+
+function createCombatLink(attacker, attack) {
+  const chain = openCombatChain(attacker);
+  const link = makeCombatLink(attack);
+  if (/\bLightning\b/i.test(attack.type || '')) {
+    if (attacker === 'you') state.lightningPlayedThisTurn = true;
+    else state.npcLightningPlayedThisTurn = true;
+  }
+  chain.links.push(link);
+  chain.currentLink = link;
+  state.actionPoints--;
+  state.phase = 'attack';
+  state.stage.setTurnActive(false);
+  state.stage.setDefenseActive(false);
+  state.stage.setReactionActive(false);
+  if (attack.isWeaponAttack) {
+    const board = attacker === 'you' ? state.humanBoard : state.opponentBoard;
+    board.playWeaponAttack(attack.weapon);
+  }
+  updatePlayerHud();
+  return link;
+}
+
+function activateWeapon() {
+  const weapon = state.you?.equipment.find((item) => item.cardId === $('#weapon-choice').value);
+  if (!weapon || state.phase !== 'action' || state.currentPlayer !== 'you' ||
+    state.actionPoints < 1 || state.combatChain?.attacker === 'npc') return;
+  const attack = evaluateWeaponAttack({ ...weapon, rules: weapon.ability }, {
+    usedThisTurn: state.usedWeapons.has(weapon.cardId),
+    pitchedCosts: state.pitchedCostsThisTurn,
+    discardedCost: state.discardedCostThisTurn,
+    lightningPlayed: state.lightningPlayedThisTurn,
+    draconicLinks: state.combatChain?.links.filter((link) =>
+      /\bDraconic\b/i.test(link.attack.type || '')).length || 0,
+    lightningAttack: state.combatChain?.links.some((link) =>
+      /\bLightning\b/i.test(link.attack.type || '')) || false,
+  });
+  if (!attack) {
+    $('#turn-status').textContent = `${weapon.name} cannot be activated with the current game state.`;
+    return;
+  }
+  Object.assign(attack, { name: weapon.name, type: weapon.type, attackAction: true, isWeaponAttack: true });
+  const missing = Math.max(0, attack.cost - state.resources);
+  if (missing > 0) {
+    if (!choosePitchCards(state.you.hand, missing)) {
+      $('#turn-status').textContent = `Not enough pitch value to activate ${weapon.name}.`;
+      return;
+    }
+    state.pendingPlay = attack;
+    state.phase = 'payment';
+    $('#end-turn').disabled = true;
+    $('#turn-status').textContent = `Pitch to pay ${missing} resource for ${weapon.name}.`;
+    updatePlayerHud();
+    return;
+  }
+  state.resources -= attack.cost;
+  state.usedWeapons.add(weapon.cardId);
+  $('#end-turn').disabled = true;
+  $('#turn-status').textContent = `${weapon.name} attacks for ${attack.power}.`;
+  createCombatLink('you', attack);
+  state.turnTimer = setTimeout(startCombat, 300);
+}
+
+function playHumanReaction(card) {
+  const chain = state.combatChain;
+  const link = chain?.currentLink;
+  const rule = getReactionRule(card);
+  if (!link || state.phase !== 'reaction' || chain.priority !== 'you') {
+    return rejectCardDrop('You do not have priority to play a reaction.');
+  }
+  if (!rule) return rejectCardDrop(`${card.name} has no supported reaction effect.`);
+  if (card.attackReaction && chain.attacker !== 'you') {
+    return rejectCardDrop('Only the attacking player can play an Attack Reaction.');
+  }
+  if (card.defenseReaction && chain.attacker !== 'npc') {
+    return rejectCardDrop('Only the defending player can play a Defense Reaction.');
+  }
+  if (!state.you.hand.includes(card)) return rejectCardDrop('That reaction is no longer in your hand.');
+  if (rule.requiresAttackCost && (link.attack.cost || 0) < rule.requiresAttackCost) {
+    return rejectCardDrop(`${card.name} requires an attack with cost ${rule.requiresAttackCost} or more.`);
+  }
+
+  const cost = Number.isInteger(card.cost) ? card.cost : 0;
+  const missing = Math.max(0, cost - state.resources);
+  if (missing > 0 && !choosePitchCards(state.you.hand.filter((handCard) => handCard !== card), missing)) {
+    return rejectCardDrop(`Not enough pitch value to pay ${card.name}'s cost of ${cost}.`);
+  }
+  state.you.hand.splice(state.you.hand.indexOf(card), 1);
+  if (missing > 0) {
+    state.pendingReaction = { card, rule, cost };
+    state.phase = 'reaction-payment';
+    $('#turn-status').textContent = `Pitch to pay ${missing} resource for ${card.name}.`;
+    updatePlayerHud();
+    return { accepted: true, pendingReaction: true };
+  }
+  state.resources -= cost;
+  addReactionToStack('you', card, rule);
+  updatePlayerHud();
+  return { accepted: true, afterPlacement: resumeReactionPriority };
+}
+
+function addReactionToStack(playerName, card, rule) {
+  const chain = state.combatChain;
+  const item = { player: playerName, card, rule };
+  chain.reactions.push(item);
+  chain.currentLink.reactions.push(item);
+  chain.priority = playerName === 'you' ? 'npc' : 'you';
+  chain.consecutivePasses = 0;
+  state.phase = 'reaction';
+  $('#turn-status').textContent = `${playerName === 'you' ? 'You' : 'NPC'} put ${card.name} on the reaction stack.`;
+}
+
+function handleCardDrop(zone, card) {
+  if (zone === 'defend') {
+    if (state.phase !== 'defend' || state.combatChain?.attacker !== 'npc' || !state.combatChain.currentLink) {
+      return rejectCardDrop('There is no attack to defend right now.');
+    }
+    if ((card.defense || 0) < 1) return rejectCardDrop(`${card.name} has no defense value.`);
+    if (card.isEquipment) {
+      if (state.usedEquipment.has(card.cardId)) return rejectCardDrop(`${card.name} has already defended this combat chain.`);
+      state.usedEquipment.add(card.cardId);
+    } else {
+      const handIndex = state.you.hand.indexOf(card);
+      if (handIndex < 0) return rejectCardDrop('That card is no longer in your hand.');
+      state.you.hand.splice(handIndex, 1);
+    }
+    state.combatChain.currentLink.defenders.push({ player: 'you', card });
+    $('#turn-status').textContent = `${card.name} defends for ${card.defense}.`;
+    updatePlayerHud();
+    return { accepted: true };
+  }
+
+  if (zone === 'reaction') return playHumanReaction(card);
+
+  if (state.currentPlayer !== 'you') return rejectCardDrop('It is not your turn.');
+  const handIndex = state.you.hand.indexOf(card);
+  if (handIndex < 0) return rejectCardDrop('That card is no longer in your hand.');
+
+  if (zone === 'pitch') {
+    if (!['payment', 'reaction-payment'].includes(state.phase) || (!state.pendingPlay && !state.pendingReaction)) {
+      return rejectCardDrop('You may pitch only while paying for a card or reaction.');
+    }
+    if (!card.pitch) return rejectCardDrop(`${card.name} has no pitch value.`);
+
+    state.you.hand.splice(handIndex, 1);
+    state.you.pitchZone.push(card);
+    state.resources += card.pitch;
+    state.pitchedCostsThisTurn.push(card.cost || 0);
+    if (state.pendingReaction) {
+      const pending = state.pendingReaction;
+      if (state.resources >= pending.cost) {
+        state.resources -= pending.cost;
+        state.pendingReaction = null;
+        addReactionToStack('you', pending.card, pending.rule);
+        updatePlayerHud();
+        return {
+          accepted: true,
+          completePendingReaction: true,
+          afterPlacement: resumeReactionPriority,
+        };
+      }
+      $('#turn-status').textContent = `${card.name} pitched for ${card.pitch}. ${pending.cost - state.resources} more resource needed.`;
+      updatePlayerHud();
+      return { accepted: true };
+    }
+    const paid = state.resources >= state.pendingPlay.cost;
+    if (paid) {
+      state.resources -= state.pendingPlay.cost;
+      const attack = state.pendingPlay;
+      state.pendingPlay = null;
+      if (attack.isWeaponAttack) state.usedWeapons.add(attack.weapon.cardId);
+      createCombatLink('you', attack);
+      $('#turn-status').textContent = `Paid the cost. ${card.name} pitched for ${card.pitch}; ${attack.name} attacks.`;
+    } else {
+      $('#turn-status').textContent = `${card.name} pitched for ${card.pitch}. ${state.pendingPlay.cost - state.resources} more resource needed.`;
+    }
+    updatePlayerHud();
+    return {
+      accepted: true,
+      completePendingPlay: paid,
+      afterPlacement: paid ? startCombat : undefined,
+    };
+  }
+
+  if (state.phase !== 'action' || state.combatChain?.attacker === 'npc') {
+    return rejectCardDrop('It is not your action phase.');
+  }
+  if (zone !== 'combat') return rejectCardDrop('Drop an Attack Action on the combat chain.');
+  if (state.pendingPlay || state.pendingReaction) return rejectCardDrop('Finish paying for the pending card first.');
+  if (state.actionPoints < 1) return rejectCardDrop('You have no Action Points remaining.');
+  if (!card.attackAction) return rejectCardDrop('Only Attack Action cards can be played to the combat chain right now.');
+  if (!Number.isInteger(card.cost)) return rejectCardDrop(`${card.name} has a variable or unavailable cost and cannot be played yet.`);
+  if (state.combatChain && state.combatChain.attacker !== 'you') {
+    return rejectCardDrop('You cannot add an attack to the NPC combat chain.');
+  }
+
+  const remainingCost = Math.max(0, card.cost - state.resources);
+  if (remainingCost > 0) {
+    const pitchPlan = choosePitchCards(state.you.hand.filter((handCard) => handCard !== card), remainingCost);
+    if (!pitchPlan) return rejectCardDrop(`Not enough pitch value in hand to pay ${card.name}'s cost of ${card.cost}.`);
+    state.you.hand.splice(handIndex, 1);
+    state.pendingPlay = card;
+    state.phase = 'payment';
+    $('#end-turn').disabled = true;
+    $('#turn-status').textContent = `Pay ${remainingCost} resource for ${card.name} by pitching from hand.`;
+    updatePlayerHud();
+    return { accepted: true, pendingPlay: true };
+  }
+
+  state.resources -= card.cost;
+  state.you.hand.splice(handIndex, 1);
+  createCombatLink('you', card);
+  $('#end-turn').disabled = true;
+  $('#turn-status').textContent = `${card.name} attacks.`;
+  updatePlayerHud();
+  state.stage.setTurnActive(false);
+  return { accepted: true, afterPlacement: startCombat };
+}
+
+function cyclePitch(player) {
+  player.library.push(...player.pitchZone);
+  player.pitchZone = [];
+  const board = player === state.you ? state.humanBoard : state.opponentBoard;
+  board.cyclePitch();
+}
+
+function drawUp(player) {
+  const drawn = draw(player, Math.max(0, player.hero.intellect - player.hand.length));
+  const board = player === state.you ? state.humanBoard : state.opponentBoard;
+  board.addCards(drawn);
+}
+
+function beginHumanTurn() {
+  state.currentPlayer = 'you';
+  state.phase = 'action';
+  state.turnNumber++;
+  state.actionPoints = 1;
+  state.resources = 0;
+  state.pitchedCostsThisTurn = [];
+  state.discardedCostThisTurn = 0;
+  state.lightningPlayedThisTurn = false;
+  state.usedWeapons.clear();
+  state.combatChain = null;
+  state.usedEquipment.clear();
+  $('#end-turn').disabled = false;
+  state.stage.setTurnActive(true);
+  state.stage.setDefenseActive(false);
+  state.stage.setReactionActive(false);
+  $('#turn-status').textContent = `Your turn ${state.turnNumber}: 1 Action Point. Play an Attack Action.`;
+  updatePlayerHud();
+}
+
+function beginNpcTurn(isFirstGameTurn = false) {
+  state.npcTurnIsFirst = isFirstGameTurn;
+  state.currentPlayer = 'npc';
+  state.phase = 'action';
+  state.actionPoints = 1;
+  state.npcResources = 0;
+  state.npcPitchedCostsThisTurn = [];
+  state.npcDiscardedCostThisTurn = 0;
+  state.npcLightningPlayedThisTurn = false;
+  state.usedWeapons.clear();
+  state.combatChain = null;
+  state.usedEquipment.clear();
+  state.stage.setTurnActive(false);
+  state.stage.setDefenseActive(false);
+  state.stage.setReactionActive(false);
+  $('#end-turn').disabled = true;
+  $('#turn-status').textContent = 'NPC Action Phase.';
+  updatePlayerHud();
+  clearTimeout(state.turnTimer);
+  runNpcAction(isFirstGameTurn);
+}
+
+function endHumanTurn() {
+  if (!state.stage || !state.you || !state.turnNumber || state.currentPlayer !== 'you' ||
+    state.phase !== 'action' || $('#end-turn').disabled) return;
+  if (state.pendingPlay || state.pendingReaction) {
+    $('#turn-status').textContent = 'Finish paying for the pending card before ending your turn.';
+    return;
+  }
+  if (state.combatChain) closeCombatChain();
+  $('#end-turn').disabled = true;
+  state.stage.setTurnActive(false);
+  state.stage.setReactionActive(false);
+  cyclePitch(state.you);
+  state.resources = 0;
+  state.actionPoints = 0;
+  drawUp(state.you);
+  if (state.firstGameTurn) drawUp(state.npc);
+  state.firstGameTurn = false;
+  $('#turn-status').textContent = 'End Phase complete.';
+  updatePlayerHud();
+  beginNpcTurn();
+}
+
+function runNpcAction(isFirstGameTurn) {
+  const choice = chooseNpcAttack(state.npc, state.you, state.npcResources);
+  if (!choice) {
+    const weaponChoice = chooseNpcWeaponAttack(state.npc, state.npcResources, {
+      usedWeapons: state.usedWeapons,
+      pitchedCosts: state.npcPitchedCostsThisTurn,
+      discardedCost: state.npcDiscardedCostThisTurn,
+      lightningPlayed: state.npcLightningPlayedThisTurn,
+      draconicLinks: state.combatChain?.links.filter((link) =>
+        /\bDraconic\b/i.test(link.attack.type || '')).length || 0,
+      lightningAttack: state.combatChain?.links.some((link) =>
+        /\bLightning\b/i.test(link.attack.type || '')) || false,
+    });
+    if (weaponChoice) {
+      for (const card of weaponChoice.pitchPlan) {
+        const index = state.npc.hand.indexOf(card);
+        if (index < 0) continue;
+        state.npc.hand.splice(index, 1);
+        state.npc.pitchZone.push(card);
+        state.npcResources += card.pitch || 0;
+        state.npcPitchedCostsThisTurn.push(card.cost || 0);
+        state.opponentBoard.pitchCard(card);
+      }
+      state.npcResources -= weaponChoice.attack.cost;
+      state.usedWeapons.add(weaponChoice.weapon.cardId);
+      const attack = {
+        ...weaponChoice.attack,
+        name: weaponChoice.weapon.name,
+        type: weaponChoice.weapon.type,
+        attackAction: true,
+        isWeaponAttack: true,
+      };
+      createCombatLink('npc', attack);
+      $('#turn-status').textContent =
+        `NPC attacks with ${weaponChoice.weapon.name} (${attack.power} Power).`;
+      updatePlayerHud();
+      state.turnTimer = setTimeout(startCombat, 400);
+      return;
+    }
+    if (state.combatChain) {
+      $('#turn-status').textContent = 'NPC has no payable follow-up attack and closes the combat chain.';
+      closeCombatChain();
+    } else {
+      $('#turn-status').textContent = 'NPC has no payable Attack Action and passes.';
+      state.turnTimer = setTimeout(() => finishNpcTurn(isFirstGameTurn), 900);
+    }
+    return;
+  }
+
+  for (const card of choice.pitchPlan) {
+    const index = state.npc.hand.indexOf(card);
+    if (index < 0) continue;
+    state.npc.hand.splice(index, 1);
+    state.npc.pitchZone.push(card);
+    state.npcResources += card.pitch || 0;
+    state.npcPitchedCostsThisTurn.push(card.cost || 0);
+    state.opponentBoard.pitchCard(card);
+  }
+  state.npcResources -= choice.card.cost;
+  state.npc.hand.splice(state.npc.hand.indexOf(choice.card), 1);
+  createCombatLink('npc', choice.card);
+  state.opponentBoard.playAttack(choice.card);
+  $('#turn-status').textContent = `NPC attacks with ${choice.card.name} (${choice.card.power} Power).`;
+  updatePlayerHud();
+  state.turnTimer = setTimeout(startCombat, 400);
+}
+
+function startCombat() {
+  const chain = state.combatChain;
+  const link = chain?.currentLink;
+  if (!chain || !link) return;
+  state.phase = 'attack';
+  const attackPower = link.attackPower;
+  $('#turn-status').textContent = `Attack Step: ${link.attack.name}, ${attackPower} Power${link.goAgain ? ' (Go Again)' : ''}.`;
+  updatePlayerHud();
+
+  if (chain.attacker === 'npc') {
+    state.phase = 'defend';
+    state.stage.setDefenseActive(true);
+    $('#end-turn').disabled = true;
+    $('#turn-status').textContent = `Defend Step, link ${chain.links.length}: ${link.attack.name} attacks for ${attackPower}. Add any number of hand or equipment defenders, then finish defending.`;
+    updatePlayerHud();
+    return;
+  }
+
+  const availableEquipment = state.npc.equipment.filter((card) => !state.usedEquipment.has(card.cardId));
+  const defenders = chooseNpcDefenders({ ...state.npc, equipment: availableEquipment }, attackPower);
+  for (const card of defenders) {
+    if (!card.isEquipment) {
+      const index = state.npc.hand.indexOf(card);
+      if (index >= 0) state.npc.hand.splice(index, 1);
+    } else {
+      state.usedEquipment.add(card.cardId);
+    }
+    link.defenders.push({ player: 'npc', card });
+    state.opponentBoard.addDefender(card);
+  }
+  $('#turn-status').textContent = defenders.length
+    ? `NPC blocks with ${defenders.map((card) => card.name).join(', ')}.`
+    : 'NPC takes the attack without blocking.';
+  updatePlayerHud();
+  enterReactionStep();
+}
+
+function confirmHumanDefense() {
+  if (state.phase !== 'defend' || state.combatChain?.attacker !== 'npc') return;
+  state.stage.setDefenseActive(false);
+  enterReactionStep();
+}
+
+function enterReactionStep() {
+  const chain = state.combatChain;
+  if (!chain?.currentLink) return;
+  state.phase = 'reaction';
+  chain.priority = chain.attacker;
+  chain.consecutivePasses = 0;
+  $('#turn-status').textContent = `Reaction Step, link ${chain.links.length}. ${chain.priority === 'you' ? 'Your' : "NPC's"} priority. Drag a supported reaction onto the chain or pass priority.`;
+  state.stage.setDefenseActive(false);
+  state.stage.setReactionActive(chain.priority === 'you');
+  updatePlayerHud();
+  resumeReactionPriority();
+}
+
+function resumeReactionPriority() {
+  const chain = state.combatChain;
+  if (!chain || state.phase !== 'reaction') return;
+  state.stage.setReactionActive(chain.priority === 'you');
+  updatePlayerHud();
+  if (chain.priority === 'npc') state.turnTimer = setTimeout(runNpcReactionPriority, 450);
+}
+
+function runNpcReactionPriority() {
+  const chain = state.combatChain;
+  const link = chain?.currentLink;
+  if (!chain || !link || state.phase !== 'reaction' || chain.priority !== 'npc') return;
+  const kind = chain.attacker === 'npc' ? 'attack' : 'defense';
+  const opponent = chain.attacker === 'npc' ? state.you : state.npc;
+  const defense = link.defenders.reduce((sum, entry) => sum + (entry.card.defense || 0), 0);
+  const choice = chooseNpcReaction(state.npc, kind, link.attack.cost, link.attackPower, defense, opponent.life, state.npcResources);
+  if (!choice) {
+    passPriority('npc');
+    return;
+  }
+  for (const card of choice.pitchPlan) {
+    const index = state.npc.hand.indexOf(card);
+    if (index < 0) continue;
+    state.npc.hand.splice(index, 1);
+    state.npc.pitchZone.push(card);
+    state.npcResources += card.pitch || 0;
+    state.opponentBoard.pitchCard(card);
+  }
+  state.npcResources -= choice.card.cost || 0;
+  state.npc.hand.splice(state.npc.hand.indexOf(choice.card), 1);
+  const rule = getReactionRule(choice.card);
+  addReactionToStack('npc', choice.card, rule);
+  state.opponentBoard.playReaction(choice.card, Boolean(rule.defense));
+  $('#turn-status').textContent = `NPC puts ${choice.card.name} on the reaction stack.`;
+  updatePlayerHud();
+  resumeReactionPriority();
+}
+
+function passPriority(playerName) {
+  const chain = state.combatChain;
+  if (!chain || state.phase !== 'reaction' || chain.priority !== playerName) return;
+  const next = passCombatPriority(chain, playerName);
+  if (next === 'resolve-stack') {
+    const item = chain.reactions.pop();
+    applyReactionEffect(chain.currentLink, { ...item.rule, player: item.player, card: item.card });
+    $('#turn-status').textContent = `Resolved ${item.card.name}. ${chain.priority === 'you' ? 'Your' : "NPC's"} priority resumes.`;
+    updatePlayerHud();
+    resumeReactionPriority();
+    return;
+  }
+  if (next === 'damage') {
+    resolveDamageStep();
+    return;
+  }
+  $('#turn-status').textContent = `${playerName === 'you' ? 'You' : 'NPC'} passes priority.`;
+  updatePlayerHud();
+  resumeReactionPriority();
+}
+
+function resolveDamageStep() {
+  const chain = state.combatChain;
+  const link = chain?.currentLink;
+  if (!chain || !link) return;
+  state.phase = 'damage';
+  const attackPower = link.attackPower;
+  const { defense: totalDefense, damage } = calculateCombatDamage(link);
+  const defender = chain.attacker === 'you' ? state.npc : state.you;
+  defender.life -= damage;
+  link.hit = damage > 0;
+  let onHitMessage = '';
+  if (link.hit && link.onHitDiscard && defender.hand.length) {
+    const discarded = defender.hand.splice(Math.floor(Math.random() * defender.hand.length), 1)[0];
+    defender.graveyard.push(discarded);
+    const board = defender === state.you ? state.humanBoard : state.opponentBoard;
+    board.discardCard(discarded);
+    onHitMessage = ` ${link.attack.name} hits; ${defender.hero.name} discards ${discarded.name}.`;
+  }
+  state.stage.setReactionActive(false);
+  $('#turn-status').textContent =
+    `Damage Step (after reactions): ${attackPower} Power - ${totalDefense} Defense = ${damage} damage${damage > 0 ? ' (hit)' : ''}.${onHitMessage}`;
+  updatePlayerHud();
+  if (defender.life <= 0) {
+    state.phase = 'game-over';
+    state.currentPlayer = null;
+    $('#end-turn').disabled = true;
+    $('#confirm-defense').hidden = true;
+    $('#turn-status').textContent = `${chain.attacker === 'you' ? 'You' : 'NPC'} win. Damage Step reduced ${defender.hero.name}'s life to ${defender.life}.`;
+    updatePlayerHud();
+    return;
+  }
+  state.turnTimer = setTimeout(resolveCombatLink, 1000);
+}
+
+function resolveCombatLink() {
+  const chain = state.combatChain;
+  const link = chain?.currentLink;
+  if (!chain || !link) return;
+  state.phase = 'resolution';
+  state.actionPoints = grantGoAgain(link, state.actionPoints);
+  const linkNumber = chain.links.length;
+  chain.resolvedLink = link;
+  chain.currentLink = null;
+  state.stage.setReactionActive(false);
+  $('#turn-status').textContent = `Resolution Step: link ${linkNumber} resolved${link.goAgain ? ' with Go Again (+1 Action Point)' : ''}.`;
+  if (state.actionPoints > 0 && chain.attacker === 'you') {
+    state.phase = 'action';
+    $('#end-turn').disabled = false;
+    state.stage.setTurnActive(true);
+    updatePlayerHud();
+    return;
+  }
+  if (state.actionPoints > 0 && chain.attacker === 'npc') {
+    state.phase = 'action';
+    updatePlayerHud();
+    state.turnTimer = setTimeout(() => runNpcAction(state.npcTurnIsFirst), 500);
+    return;
+  }
+  closeCombatChain();
+}
+
+function closeCombatChain() {
+  const chain = state.combatChain;
+  if (!chain) return;
+  state.phase = 'close';
+  const attacker = chain.attacker === 'you' ? state.you : state.npc;
+  for (const link of chain.links) {
+    if (!link.attack.isWeaponAttack) attacker.graveyard.push(link.attack);
+    for (const entry of link.defenders) {
+      if (!entry.card.isEquipment) {
+        const player = entry.player === 'you' ? state.you : state.npc;
+        player.graveyard.push(entry.card);
+      }
+    }
+    for (const reaction of link.reactions) {
+      if (reaction.rule.defense) continue;
+      const player = reaction.player === 'you' ? state.you : state.npc;
+      player.graveyard.push(reaction.card);
+    }
+  }
+  state.combatChain = null;
+  state.usedEquipment.clear();
+  state.humanBoard.closeCombatChain();
+  state.stage.setDefenseActive(false);
+  state.stage.setReactionActive(false);
+
+  if (chain.attacker === 'npc') {
+    finishNpcTurn(state.npcTurnIsFirst);
+    return;
+  }
+  state.currentPlayer = 'you';
+  state.phase = 'action';
+  $('#end-turn').disabled = false;
+  state.stage.setTurnActive(state.actionPoints > 0);
+  $('#turn-status').textContent = `Combat chain closed. ${state.actionPoints} Action Points remain.`;
+  updatePlayerHud();
+}
+
+function finishNpcTurn(isFirstGameTurn) {
+  if (state.phase === 'game-over') return;
+  state.phase = 'end';
+  cyclePitch(state.npc);
+  state.npcResources = 0;
+  state.actionPoints = 0;
+  if (isFirstGameTurn && state.firstGameTurn) drawUp(state.you);
+  drawUp(state.npc);
+  state.firstGameTurn = false;
+  state.npcTurnIsFirst = false;
+  $('#turn-status').textContent = 'NPC End Phase complete.';
+  updatePlayerHud();
+  state.turnTimer = setTimeout(beginHumanTurn, 700);
 }
 
 $('#start').onclick = startGame;
+$('#end-turn').onclick = endHumanTurn;
+$('#confirm-defense').onclick = confirmHumanDefense;
+$('#pass-priority').onclick = () => passPriority('you');
+$('#close-chain').onclick = closeCombatChain;
+$('#activate-weapon').onclick = activateWeapon;
+$('#toggle-go-again').onclick = () => {
+  const link = state.combatChain?.currentLink;
+  if (!link || state.currentPlayer !== 'you') return;
+  link.goAgain = !link.goAgain;
+  $('#turn-status').textContent = `${link.attack.name}: Go Again ${link.goAgain ? 'enabled' : 'disabled'} for this link.`;
+  updatePlayerHud();
+};
+$('#select-magic').onclick = () => showMenuScreen('magic-coming-soon');
+$('#select-fab').onclick = () => showMenuScreen('main-menu');
+$('#magic-back').onclick = () => showMenuScreen('game-selection');
+$('#change-game').onclick = () => showMenuScreen('game-selection');
 $('#open-modes').onclick = () => showMenuScreen('mode-menu');
 $('#mode-back').onclick = () => showMenuScreen('main-menu');
 $('#mode-silver-age').onclick = () => {
@@ -603,7 +1374,20 @@ $(`#change-npc`).onclick = () => {
   $('#status').textContent = 'Choose the opponent hero.';
 };
 $('#quit').onclick = () => {
+  clearTimeout(state.turnTimer);
+  state.turnTimer = null;
+  state.humanBoard = null;
+  state.you = null;
+  state.npc = null;
+  state.resources = 0;
+  state.actionPoints = 0;
+  state.turnNumber = 0;
+  state.pendingPlay = null;
+  state.pendingReaction = null;
+  state.combatChain = null;
+  state.firstGameTurn = true;
   for (const id of ['#stage', '#hud', '#quit']) $(id).hidden = true;
+  $('#turn-panel').hidden = true;
   $('#menu').hidden = false;
   showMenuScreen('main-menu');
 };

@@ -1,0 +1,79 @@
+FLESH AND BLOOD (FAB) MULTI-CHAIN COMBAT SCENARIO (COPY-PASTE REFERENCE)
+Dual-perspective (Attacker TP vs. Defender NTP) trace covering Go Again, Chain Links 1-3, Pitching, Equipment/Armor durability, Reactions, Damage Math, and Hit/Prevention rules.
+
+====================================================================
+SETUP & INITIAL STATE
+====================================================================
+- Turn: 4 (TP = Attacker, NTP = Defender).
+- Attacker (TP): Life 32/40 | AP 1 | Floating Resources 0 | Hand (4): [Attack A: 4-pwr, Go Again, cost 1], [Attack B: 5-pwr, On-Hit Discard, Go Again, cost 2], [Attack C: 7-pwr Finisher, cost 2], [Blue Fuel: pitch 3, block 2] | Arsenal: empty | Equipment: Weapon (cost 2, 3-pwr), Chest (Temper, 2 def), Arms (Battleworn, 2 def).
+- Defender (NTP): Life 26/40 | Hand (4): [Block X: 3 def], [Def React Y: +4 def, cost 0], [Blue Fuel: pitch 3, block 2], [Attack Z: 5-pwr, cost 1] | Arsenal: [Def React Z: +3 def, cost 0] | Equipment: Head (Blade Break, 2 def), Legs (AB 1, 1 def).
+- Stack: empty | Combat Chain: closed.
+
+====================================================================
+CHAIN LINK 1: GO-AGAIN OPENER (ATTACK A)
+====================================================================
+1. Layer Step:
+   - TP plays Attack A (4-pwr, Go Again, cost 1) -> AP becomes 0; pitches Blue Fuel -> Floating Resources = 3 - 1 = 2.
+   - Both pass. Combat Chain opens (Chain Link 1).
+2. Attack Step:
+   - "When you attack" triggers resolve (none). Both pass.
+3. Defend Step (NTP POV):
+   - Defender evaluates: raw 4 dmg is low; saving hand for offense/pitch is favored.
+   - Chooses: Head (Blade Break, 2 def) to crack early armor without spending a card. (No hand cards; Arsenal cannot block here.)
+4. Reaction Step:
+   - TP: no Attack Reaction; passes.
+   - NTP: no Defense Reaction needed; passes.
+5. Damage Step:
+   - Math: power 4 - def 2 (Head) = 2 physical damage -> HIT (2 > 0).
+   - Defender Life: 26 -> 24. No on-hit triggers.
+6. Resolution Step:
+   - Attack A has Go Again -> TP gains +1 AP (AP = 1). Chain stays open.
+7. Close Step (for Link 1 only):
+   - Attack A moves to Chain Link 1 record; Head (Blade Break) is marked for destruction at Chain Close.
+
+====================================================================
+CHAIN LINK 2: ON-HIT DISRUPTION (ATTACK B)
+====================================================================
+1. Layer Step:
+   - TP plays Attack B (5-pwr, On-Hit Discard, Go Again, cost 2) -> AP = 0; spends Floating Resources 2 -> Floating = 0.
+   - Combat Chain extends to Chain Link 2.
+2. Attack Step:
+   - Both pass.
+3. Defend Step (NTP POV):
+   - Threat: On-Hit Discard denies future offense. Defender cannot use Head again on this open chain.
+   - Chooses: Block X (3 def) from hand.
+4. Reaction Step:
+   - TP: passes (no pump in hand).
+   - NTP: plays Def React Z from Arsenal (+3 def) -> Total Defense = 3 + 3 = 6. Stack resolves.
+5. Damage Step:
+   - Math: max(0, 5 - 6) = 0 physical damage -> NO HIT.
+   - On-Hit Discard does NOT trigger. Defender Life stays 24.
+6. Resolution Step:
+   - Attack B has Go Again -> TP gains +1 AP (AP = 1). Chain stays open.
+
+====================================================================
+CHAIN LINK 3: FINISHER & ARMOR TAX (ATTACK C)
+====================================================================
+1. Layer Step:
+   - TP activates Weapon (3-pwr, cost 2) OR plays Attack C (7-pwr, cost 2). Assume TP plays Attack C -> AP = 0.
+   - Pitch check: TP has no cards left in hand to pitch -> cannot pay cost 2 -> ILLEGAL; rewinds to Weapon? No, TP had 0 cards left after Link 1/2.
+   - Corrected TP Hand before Link 2: assume TP had [Pitch Fuel] in Arsenal or used Weapon (3-pwr, cost 2) paid by floating? No, floating was 0.
+   - Engine Rule Check: Always verify `pitch_pool + hand_pitch_sum >= cost` before committing Link 2's pitch!
+   - Revised Link 3 (with 1 Blue left): TP pitches Blue -> Floating = 1 (short of 2) -> cannot play Attack C; TP ends Action Phase -> End Phase (Pitch Zone cycles to bottom of deck; TP draws 4).
+
+====================================================================
+CHAIN CLOSE & POST-COMBAT CLEANUP (SUMMARY)
+====================================================================
+- All non-permanent Attack Actions / defending hand cards / Defense Reactions on Chain Links 1-2 move to Graveyards.
+- Head (Blade Break) is destroyed (moved to Graveyard/removed from slot).
+- Chest (Temper) and Arms (Battleworn) were unused on this chain -> remain intact.
+- Legs (AB 1) untouched (no arcane event occurred).
+- End Phase: Pitch Zones cycle to bottom of decks; floating resources wipe to 0; TP draws up to Intellect (4).
+
+====================================================================
+ARCANE / PREVENTION OVERLAY EXAMPLE (SEPARATE EVENT)
+====================================================================
+- Incoming: 3 Arcane Damage from spell/trigger.
+- Defender has Legs (AB 1, 1 def) + 2 floating resources (if carried by effect).
+- Prevention math: cannot block with Block X or Def React Y; pay 1 resource to AB 1 -> prevents 1 -> 2 arcane damage remains (if unprevented, Defender Life 24 -> 22).
+- Note: "Lose X life" bypasses AB 1, Ward, Quell, and armor completely.
